@@ -1,0 +1,180 @@
+# Flujo de trabajo
+
+Flujo de Git para Dihedral: **git-flow completo**, desarrollador único, GitHub, merges híbridos y `develop` como rama predeterminada.
+
+> **Estado inicial:** el repositorio arranca sin CI. Los checks obligatorios se activarán cuando exista el scaffold de la Fase 0.
+
+## Ramas
+
+| Rama | Se crea desde | Se integra en | Merge | Se borra |
+|---|---|---|---|---|
+| `feature/<slug>` | `develop` | `develop` | Squash | Sí |
+| `release/<version>` | `develop` | `main` y `develop` | Merge commit | Sí |
+| `hotfix/<version>` | `main` | `main` y `develop` | Merge commit | Sí |
+| `main` | — | — | Solo releases etiquetadas | No |
+| `develop` | `main` | — | Integración | No |
+
+- `main`: solo versiones publicadas. Cada release queda etiquetada.
+- `develop`: integración continua y rama predeterminada en GitHub.
+- `feature/*`: una rama por cambio coherente. Nombre corto en inglés, por ejemplo `feature/point-tool`.
+- `release/*`: congelación de alcance antes de publicar, por ejemplo `release/0.1.0`.
+- `hotfix/*`: corrección urgente sobre una versión publicada, por ejemplo `hotfix/0.1.1`.
+- No se usan ramas `support/*` en el MVP.
+
+## Nombres de rama
+
+Formato: `<tipo>/<slug-corto>`.
+
+Tipos permitidos: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `build`, `ci`.
+
+Ejemplos:
+
+```text
+feat/point-tool
+fix/snap-ground-line
+docs/workflow
+chore/tauri-setup
+```
+
+Para releases y hotfixes se usa la versión:
+
+```text
+release/0.1.0
+hotfix/0.1.1
+```
+
+## Commits
+
+- Conventional Commits en inglés.
+- Formato: `type(scope): summary`.
+- Cuerpo opcional solo para explicar el porqué.
+- Commits atómicos; evitar `WIP` en el historial compartido.
+
+Scopes previstos: `domain`, `editor`, `preview3d`, `files`, `platform`, `ui`, `tauri`, `docs`, `deps`, `ci`.
+
+Ejemplos:
+
+```text
+feat(domain): derive point projections from 3d coordinates
+fix(editor): keep projections aligned while dragging
+docs(workflow): define branch and pr conventions
+```
+
+## Pull requests
+
+- Un PR por cambio coherente. Tamaño orientativo: menos de 400 líneas de diff.
+- Título en formato Conventional Commit. En PRs de feature, será el mensaje del squash.
+- PR en borrador mientras el trabajo esté en curso.
+- Descripción mínima:
+  - qué cambia;
+  - por qué;
+  - cómo se probó;
+  - capturas si hay cambios de UI.
+- Checklist antes de marcar listo:
+  - tests pasan;
+  - lint pasa;
+  - build pasa;
+  - documentación actualizada si aplica.
+
+## Política de merge
+
+| Caso | Método | Motivo |
+|---|---|---|
+| `feature/*` → `develop` | Squash merge | Historial lineal y un commit por cambio |
+| PR interno a `release/*` | Squash merge | Mantener limpia la rama de release |
+| `release/*` → `main` | Merge commit | Conservar la release como hito |
+| `main` → `develop` (back-merge) | Merge commit | Preservar la relación entre ramas |
+| `hotfix/*` → `main` | Merge commit | Trazabilidad de la corrección publicada |
+| `main` → `develop` tras hotfix | Merge commit | Sincronizar la corrección |
+
+Reglas:
+
+- Nunca hacer rebase sobre `main`, `develop` o `release/*`.
+- Borrar la rama remota después del merge.
+- El mensaje de squash usa el título del PR.
+
+## Protección de ramas (GitHub)
+
+### `develop` (rama predeterminada)
+
+- Requiere pull request antes de merge.
+- 0 aprobaciones requeridas (modo desarrollador único).
+- Requiere historial lineal.
+- No permite force push ni borrado.
+- Checks requeridos: ninguno por ahora; cuando exista CI, exigir `lint`, `test`, `build`.
+
+### `main`
+
+- Requiere pull request antes de merge.
+- Convención: solo PRs desde `release/*` o `hotfix/*` (la restricción por patrón de rama se revisará cuando haya CI/rulesets avanzados).
+- No requiere historial lineal, porque usa merge commits.
+- No permite force push ni borrado.
+- Checks requeridos: ninguno por ahora; cuando exista CI, exigir `lint`, `test`, `build`.
+
+### Tags
+
+- Tags `v*` protegidos contra borrado.
+
+## CI
+
+> Pendiente de configurar. Se añadirá en la Fase 0 cuando exista el scaffold.
+
+Objetivo cuando esté activo:
+
+- **PR a `develop`:** `lint`, `test`, `build` web.
+- **PR a `main`:** `lint`, `test`, `build` de producción.
+- **Tag `v*`:** generación de artefactos de release (Tauri se incorpora en la Fase 6).
+
+Mientras no haya CI, el merge se hace tras revisión manual y verificación local cuando aplique.
+
+## Flujo diario (feature)
+
+```bash
+git switch develop
+git pull --ff-only
+git switch -c feat/point-tool
+
+# trabajo y commits atómicos
+git push -u origin feat/point-tool
+gh pr create --base develop --fill --draft
+
+# cuando CI pasa
+gh pr ready
+# auto-merge squash al pasar CI
+```
+
+## Flujo de release
+
+1. Crear `release/0.1.0` desde `develop` al congelar el alcance.
+2. En la rama de release solo entran fixes, documentación y ajustes de versión.
+3. Abrir PR `release/0.1.0` → `main` con título `chore(release): v0.1.0`.
+4. Hacer merge commit cuando la verificación aplicable esté en verde (CI cuando exista).
+5. Crear tag anotado en `main`:
+
+```bash
+git switch main
+git pull --ff-only
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+```
+
+6. Abrir PR de back-merge `main` → `develop` con merge commit.
+7. Borrar la rama `release/0.1.0`.
+
+## Flujo de hotfix
+
+1. Crear `hotfix/0.1.1` desde `main`.
+2. Aplicar la corrección y abrir PR → `main`.
+3. Hacer merge commit y crear tag `v0.1.1`.
+4. Hacer back-merge `main` → `develop`.
+5. Borrar la rama `hotfix/0.1.1`.
+
+## Arranque (Fase 0)
+
+1. `git init -b main` y commit inicial `chore: initialize project`.
+2. Crear repositorio en GitHub y hacer push de `main`.
+3. Crear `develop` desde `main` y hacerla rama predeterminada.
+4. Configurar protección de `main` y `develop`.
+5. Añadir `.github/pull_request_template.md` y, cuando exista el scaffold, `.github/workflows/ci.yml`.
+6. Activar checks obligatorios en la protección de ramas cuando CI esté configurado.
+7. Mantener este documento actualizado cuando cambie el flujo.

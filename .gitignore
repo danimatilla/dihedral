@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+build/
+out/
+
+# Vite / tooling caches
+.vite/
+*.tsbuildinfo
+.eslintcache
+
+# Tests / coverage
+coverage/
+playwright-report/
+test-results/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+.idea/
+
+# Tauri / Rust (future)
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Local temp
+*.tmp
+*.swp

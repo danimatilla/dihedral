@@ -1,0 +1,117 @@
+# AGENTS.md
+
+Instrucciones para agentes que trabajen en este repositorio.
+
+## Resumen
+
+- **Proyecto:** Dihedral, editor de dibujo diédrico para web y escritorio (Windows, macOS y Linux).
+- **Estado:** MVP en planificación; todavía no hay código de aplicación.
+- **Objetivo del MVP:** editor libre de fundamentos (punto, recta, plano), con vista 3D sincronizada y persistencia local.
+- **Plataformas:** web y escritorio en el MVP. Base preparada para otras plataformas (móvil/tablet) sin empaquetado ni UI táctil específica en el MVP.
+- **Idioma:** código, identificadores, comentarios técnicos y mensajes de commit en inglés. Interfaz de usuario y documentación en español.
+
+## Comandos
+
+> Pendientes de definir en la Fase 0. Actualizar esta sección cuando existan scripts reales.
+
+Comandos previstos:
+
+```bash
+npm install
+npm run dev
+npm run build
+npm run test
+npm run lint
+npm run tauri dev
+```
+
+Antes de dar un cambio por terminado, ejecutar los comandos relevantes que existan (lint, tests, build).
+
+## Flujo de trabajo
+
+- Git-flow completo en GitHub: `main` (releases), `develop` (integración, rama predeterminada), `feature/*`, `release/*`, `hotfix/*`.
+- Ramas desde `develop` para trabajo normal: `<tipo>/<slug-corto>` en inglés (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `build`, `ci`).
+- Conventional Commits en inglés: `type(scope): summary`. Scopes: `domain`, `editor`, `preview3d`, `files`, `platform`, `ui`, `tauri`, `docs`, `deps`, `ci`.
+- Merges híbridos: squash en `feature/* -> develop`; merge commit en `release/* -> main` y back-merges `main -> develop`; merge commit en hotfixes.
+- PRs pequeños (< 400 líneas orientativo), con descripción (qué/por qué/cómo se probó) y checklist (tests, lint, build, docs).
+- CI pendiente hasta el scaffold de Fase 0; mientras tanto, verificación manual/local cuando aplique.
+- Skill de apoyo: `.opencode/skills/git-flow/` y comandos `/feature`, `/release`, `/hotfix`.
+- Detalle completo en [docs/WORKFLOW.md](./docs/WORKFLOW.md).
+
+## Estructura prevista
+
+```text
+src/
+  app/          # shell de aplicación, temas, atajos
+  domain/       # geometría, proyecciones, documento, comandos
+  features/
+    editor/     # lienzo 2D, herramientas, inspector, capas
+    preview3d/  # escena 3D y animación de plegado
+    files/      # abrir, guardar, exportar, autoguardado
+  platform/     # adaptadores web/escritorio (archivos, almacenamiento)
+  components/   # componentes UI reutilizables
+  styles/       # estilos globales y tokens
+src-tauri/      # shell de escritorio Tauri 2
+tests/          # pruebas end-to-end
+docs/           # roadmap, arquitectura y decisiones
+```
+
+## Fronteras
+
+- `src/domain/` debe ser código puro: sin imports de React, Three.js, Zustand, DOM o APIs de Tauri.
+- La UI consume el dominio; el dominio no conoce la UI.
+- La UI no importa APIs de Tauri ni APIs de navegador para archivos/persistencia directamente; usa adaptadores en `src/platform/`.
+- La interacción del lienzo usa Pointer Events para mantener compatibilidad con ratón, teclado, lápiz y táctil.
+- La geometría y las reglas de documento deben ser deterministas y testeables.
+- No introducir backend, cuentas, telemetría ni sincronización en la nube en el MVP.
+
+## Invariantes del dominio
+
+- El modelo 3D es la fuente de verdad. Las proyecciones 2D se derivan, no se almacenan como verdad independiente.
+- Coordenadas de punto: `(x, y, z)` donde `x` es distancia sobre la línea de tierra, `y` es alejamiento (positivo delante del PV) y `z` es cota (positiva sobre el PH).
+- Proyección vertical en papel: `(x, -z)`.
+- Proyección horizontal abatida en papel: `(x, y)`.
+- Las operaciones geométricas deben usar tolerancia explícita (`epsilon`) para comparaciones de punto flotante.
+- Las dependencias entre entidades forman un grafo dirigido acíclico; no permitir ciclos.
+- El documento `.dihedral` debe ser versionado y validado con esquema (Zod).
+
+## Convenciones
+
+- TypeScript estricto; evitar `any`.
+- Nombres en inglés para archivos, tipos, funciones y variables.
+- UI y documentación en español.
+- Preferir funciones pequeñas, puras y nombres claros.
+- No duplicar lógica geométrica entre 2D y 3D: centralizar en `domain`.
+- Mantener el formato `.dihedral` compatible mediante migraciones de versión.
+- No depender de File System Access API como única ruta de archivos; mantener fallback web compatible.
+- Mantener el layout usable en ventanas estrechas; la experiencia principal es de escritorio.
+
+## Tests
+
+- Añadir tests unitarios para toda lógica nueva en `src/domain/`.
+- Cubrir casos normales y límites: puntos en PH/PV/LT, rectas paralelas/perpendiculares a LT, planos degenerados, pertenencias límite.
+- Añadir tests E2E para flujos críticos cuando exista la UI: crear entidades, deshacer/rehacer, guardar/abrir, exportar.
+- Ejecutar E2E en Chromium, Firefox y WebKit cuando el flujo esté disponible.
+
+## Definición de hecho
+
+- El cambio cumple el alcance pedido y no rompe invariantes del dominio.
+- Hay tests para la lógica nueva o modificada, o justificación clara si no aplica.
+- Lint, tests y build pasan cuando el proyecto ya tenga tooling.
+- La documentación se actualiza si cambia el comportamiento, la estructura o los comandos.
+
+## Qué no hacer
+
+- No copiar textos ni imágenes de dibujotecni.com.
+- No añadir dependencias innecesarias.
+- No meter lógica geométrica en componentes React.
+- No guardar estado derivado contradictorio entre 2D y 3D.
+- No usar almacenamiento remoto ni servicios externos para datos del usuario.
+- No acoplar la UI a una sola plataforma de escritorio.
+
+## Referencias
+
+- [README.md](./README.md)
+- [docs/ROADMAP.md](./docs/ROADMAP.md)
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- [docs/DECISIONS.md](./docs/DECISIONS.md)

@@ -1,0 +1,75 @@
+# Decisiones
+
+Registro breve de decisiones del proyecto.
+
+## 2026-04-20 — Alcance del MVP
+
+- **Decisión:** crear un editor de dibujo diédrico libre, no una plataforma de ejercicios ni de teoría.
+- **Motivo:** priorizar una herramienta útil y clara antes de añadir capas pedagógicas.
+- **Consecuencia:** ejercicios, teoría y validación quedan fuera del MVP.
+
+## 2026-04-20 — Fundamentos primero
+
+- **Decisión:** limitar el MVP a punto, recta y plano, con soporte de edición y visualización.
+- **Motivo:** cubre la base del sistema diédrico y permite validar el modelo geométrico.
+- **Consecuencia:** intersecciones, abatimientos, giros, cambios de plano y superficies se dejan para fases posteriores.
+
+## 2026-04-20 — Web y escritorio con Tauri 2
+
+- **Decisión:** usar una sola base web y empaquetarla con Tauri 2 para escritorio.
+- **Motivo:** reduce duplicación y permite distribuir versión instalable en Windows.
+- **Consecuencia:** la capa de archivos debe abstraer navegador/escritorio.
+
+## 2026-04-20 — Plataformas objetivo
+
+- **Decisión:** soportar web y escritorio en Windows, macOS y Linux en el MVP. No descartar otras plataformas.
+- **Motivo:** cubrir los entornos de escritorio principales con una sola base y dejar abierta la evolución.
+- **Consecuencia:** CI y pruebas deben considerar los tres sistemas de escritorio y navegadores con motor WebKit.
+
+## 2026-04-20 — Móvil y tablet preparados, no implementados
+
+- **Decisión:** preparar la base para móvil/tablet, pero no incluir empaquetado móvil ni UI táctil específica en el MVP.
+- **Motivo:** evitar coste de reescritura sin ampliar el alcance inicial.
+- **Consecuencia:** usar Pointer Events, layout responsivo básico y capa de plataforma desde el inicio; Tauri 2 mobile queda para una fase futura.
+
+## 2026-04-20 — Stack principal
+
+- **Decisión:** React + TypeScript + Vite; SVG para 2D; Three.js + React Three Fiber para 3D; Zustand + Immer; Zod; Tailwind CSS + Radix UI.
+- **Motivo:** equilibrio entre velocidad de desarrollo, control geométrico y mantenibilidad.
+- **Consecuencia:** el dominio geométrico debe permanecer independiente de la UI y del render.
+
+## 2026-04-20 — Modelo 3D como fuente de verdad
+
+- **Decisión:** almacenar entidades en coordenadas 3D y derivar las proyecciones diédricas.
+- **Motivo:** evita inconsistencias entre vistas y simplifica la sincronización 2D/3D.
+- **Consecuencia:** las interacciones 2D se traducen a cambios del modelo 3D.
+
+## 2026-04-20 — Local-first, sin cuentas
+
+- **Decisión:** no incluir cuentas, backend ni sincronización en la nube en el MVP.
+- **Motivo:** reducir alcance y proteger la privacidad por defecto.
+- **Consecuencia:** persistencia en IndexedDB y archivos `.dihedral`; la arquitectura debe dejar abierta una futura capa de sync.
+
+## 2026-04-20 — Contenido original
+
+- **Decisión:** usar dibujotecni.com solo como referencia de temario.
+- **Motivo:** evitar copiar material protegido por derechos de autor.
+- **Consecuencia:** textos, ejercicios y recursos gráficos deben ser propios.
+
+## 2026-04-20 — Documentación en español
+
+- **Decisión:** mantener README y documentación del proyecto en español.
+- **Motivo:** el producto y su contexto de uso son en español.
+- **Consecuencia:** el código y los identificadores se mantienen en inglés para consistencia técnica.
+
+## 2026-04-20 — Flujo de trabajo Git
+
+- **Decisión:** usar git-flow completo en GitHub, con `develop` como rama predeterminada y desarrollador único.
+- **Motivo:** separar integración (`develop`) de releases publicadas (`main`) y mantener un proceso claro para features, releases y hotfixes.
+- **Consecuencia:** merges híbridos (squash en features hacia `develop`; merge commit en releases/hotfixes y back-merges) y protección de ramas. CI obligatoria antes de merge cuando exista el scaffold; por ahora verificación manual/local. Detalle en [WORKFLOW.md](./WORKFLOW.md).
+
+## 2026-04-20 — Licencia
+
+- **Decisión:** publicar el proyecto como open source bajo licencia MIT.
+- **Motivo:** licencia simple y permisiva, adecuada para un proyecto en fase inicial.
+- **Consecuencia:** se añade `LICENSE` y se referencia desde `README.md`.
