@@ -134,11 +134,18 @@ Requieren confirmación:
 
 > Pendiente de configurar. Se añadirá en la Fase 0 cuando exista el scaffold.
 
+La CI crece con el proyecto:
+
+- **Fase 0:** `lint`, `test` y `build` web en cada PR.
+- **Fase 4:** smoke E2E en Chromium, Firefox y WebKit para los flujos con UI.
+- **Fase 14:** build y artefactos de Tauri en Windows, macOS y Linux.
+- **Fase 16:** artefactos de release en tags `v*`.
+
 Objetivo cuando esté activo:
 
-- **PR a `develop`:** `lint`, `test`, `build` web.
+- **PR a `develop`:** `lint`, `test`, `build` web y smoke E2E cuando exista UI.
 - **PR a `main`:** `lint`, `test`, `build` de producción.
-- **Tag `v*`:** generación de artefactos de release (Tauri se incorpora en la Fase 6).
+- **Tag `v*`:** generación de artefactos de release.
 
 Mientras no haya CI, el merge se hace tras revisión manual y verificación local cuando aplique.
 
