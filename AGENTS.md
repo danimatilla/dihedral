@@ -35,14 +35,14 @@ Antes de dar un cambio por terminado, ejecutar los comandos relevantes que exist
 - Merges híbridos: squash en `feature/* -> develop`; merge commit en `release/* -> main` y back-merges `main -> develop`; merge commit en hotfixes.
 - PRs pequeños (< 400 líneas orientativo), con descripción (qué/por qué/cómo se probó) y checklist (tests, lint, build, docs).
 - CI pendiente hasta el scaffold de Fase 0; mientras tanto, verificación manual/local cuando aplique.
-- Skill de apoyo: `.opencode/skills/git-flow/` y comandos `/feature`, `/release`, `/hotfix`.
+- Skill de apoyo: skill global `git-flow` y comandos globales `/feature`, `/release`, `/hotfix`.
 - Detalle completo en [docs/WORKFLOW.md](./docs/WORKFLOW.md).
 
 ## Confirmación obligatoria
 
 - No ejecutar `git commit`, `git push`, creación de PRs, merges, tags ni borrado de ramas sin confirmación explícita del usuario.
 - Antes de cualquier operación git/remota con efecto, mostrar el comando exacto y esperar confirmación.
-- La creación de ramas locales también requiere confirmación (los scripts de `.opencode/skills/git-flow/` la piden).
+- La creación de ramas locales también requiere confirmación (los scripts de la skill global `git-flow` la piden).
 
 ## Estructura prevista
 
