@@ -73,3 +73,9 @@ Registro breve de decisiones del proyecto.
 - **Decisión:** publicar el proyecto como open source bajo licencia MIT.
 - **Motivo:** licencia simple y permisiva, adecuada para un proyecto en fase inicial.
 - **Consecuencia:** se añade `LICENSE` y se referencia desde `README.md`.
+
+## 2026-12-19 — Plan por hitos y alcance recortable
+
+- **Decisión:** reorganizar el roadmap en 5 hitos y 16 fases pequeñas, con un primer flujo usable de puntos en la Fase 5. Mantener todo el alcance del MVP, pero marcar como recortables las guías 2D, los rayos de proyección, la lista de recientes, la exportación PNG, el tema Blueprint y el proyecto de ejemplo.
+- **Motivo:** evitar fases que mezclen disciplinas o concentren la QA al final, y permitir acortar el plazo sin tocar el núcleo geométrico, la vista 3D con plegado ni la persistencia local.
+- **Consecuencia:** cada fase tiene una responsabilidad, un criterio de salida y calidad continua; la release 0.1.0 puede publicarse con o sin recortables. Detalle en [ROADMAP.md](./ROADMAP.md).
