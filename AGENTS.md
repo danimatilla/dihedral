@@ -38,6 +38,12 @@ Antes de dar un cambio por terminado, ejecutar los comandos relevantes que exist
 - Skill de apoyo: `.opencode/skills/git-flow/` y comandos `/feature`, `/release`, `/hotfix`.
 - Detalle completo en [docs/WORKFLOW.md](./docs/WORKFLOW.md).
 
+## Confirmación obligatoria
+
+- No ejecutar `git commit`, `git push`, creación de PRs, merges, tags ni borrado de ramas sin confirmación explícita del usuario.
+- Antes de cualquier operación git/remota con efecto, mostrar el comando exacto y esperar confirmación.
+- La creación de ramas locales también requiere confirmación (los scripts de `.opencode/skills/git-flow/` la piden).
+
 ## Estructura prevista
 
 ```text

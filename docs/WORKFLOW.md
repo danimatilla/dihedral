@@ -93,6 +93,21 @@ Reglas:
 - Borrar la rama remota después del merge.
 - El mensaje de squash usa el título del PR.
 
+## Confirmaciones
+
+Antes de ejecutar operaciones con efecto, el agente debe mostrar el comando exacto y pedir confirmación explícita al usuario.
+
+Requieren confirmación:
+
+- `git commit`
+- `git push`
+- crear PR (`gh pr create`)
+- merge de PR / merge local
+- crear o empujar tags
+- borrar ramas locales/remotas
+- crear el repositorio remoto o cambiar su configuración
+- cualquier operación destructiva (`reset --hard`, `clean`, force push — estos últimos siguen prohibidos)
+
 ## Protección de ramas (GitHub)
 
 ### `develop` (rama predeterminada)

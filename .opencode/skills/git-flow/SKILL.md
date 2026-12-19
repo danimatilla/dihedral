@@ -17,8 +17,9 @@ metadata:
 1. Check state: `git status --short --branch`, current branch, and whether `origin` exists.
 2. Identify the task type: feature, release, hotfix, PR, back-merge, or tag.
 3. Use a script for deterministic branch/version operations.
-4. Confirm with the user before merge, tag, push that rewrites shared history (never), branch deletion, or back-merge.
-5. Report the exact commands run and the next safe step.
+4. Before any git/remote operation with side effects, show the exact command and wait for explicit user confirmation.
+5. Never commit, push, create PRs, merge, tag, or delete branches without explicit user confirmation.
+6. Report the exact commands run and the next safe step.
 
 ## Branch rules
 
@@ -31,6 +32,7 @@ metadata:
 
 ## Guardrails
 
+- Never commit, push, merge, tag, or delete branches without explicit user confirmation.
 - Never commit directly to `main` or `develop`.
 - Never force push.
 - Never rebase `main`, `develop`, or `release/*`.
