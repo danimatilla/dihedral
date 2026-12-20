@@ -2,7 +2,7 @@
 
 Flujo de Git para Dihedral: **git-flow completo**, desarrollador único, GitHub, merges híbridos y `develop` como rama predeterminada.
 
-> **Estado inicial:** el repositorio arranca sin CI. Los checks obligatorios se activarán cuando exista el scaffold de la Fase 0.
+> **Estado:** CI de Fase 0 activa en GitHub Actions (`.github/workflows/ci.yml`). Los checks `lint`, `typecheck`, `test` y `build` deben activarse como obligatorios en la protección de ramas de GitHub (paso manual tras el merge).
 
 ## Ramas
 
@@ -116,7 +116,7 @@ Requieren confirmación:
 - 0 aprobaciones requeridas (modo desarrollador único).
 - Requiere historial lineal.
 - No permite force push ni borrado.
-- Checks requeridos: ninguno por ahora; cuando exista CI, exigir `lint`, `test`, `build`.
+- Checks requeridos: `lint`, `typecheck`, `test`, `build` (activar manualmente en la protección de ramas de GitHub si aún no están exigidos).
 
 ### `main`
 
@@ -124,7 +124,7 @@ Requieren confirmación:
 - Convención: solo PRs desde `release/*` o `hotfix/*` (la restricción por patrón de rama se revisará cuando haya CI/rulesets avanzados).
 - No requiere historial lineal, porque usa merge commits.
 - No permite force push ni borrado.
-- Checks requeridos: ninguno por ahora; cuando exista CI, exigir `lint`, `test`, `build`.
+- Checks requeridos: `lint`, `typecheck`, `test`, `build` (activar manualmente en la protección de ramas de GitHub si aún no están exigidos).
 
 ### Tags
 
@@ -132,22 +132,21 @@ Requieren confirmación:
 
 ## CI
 
-> Pendiente de configurar. Se añadirá en la Fase 0 cuando exista el scaffold.
+Configurada en `.github/workflows/ci.yml` (Fase 0 activa).
+
+- **Triggers:** `pull_request` y `push` a `develop` y `main`.
+- **Jobs (checks):** `lint`, `typecheck`, `test`, `build` (separados, en paralelo).
+- **Node:** versión de `.nvmrc` (`node-version-file`), con caché de npm.
+- **Instalación:** `npm ci`.
 
 La CI crece con el proyecto:
 
-- **Fase 0:** `lint`, `test` y `build` web en cada PR.
+- **Fase 0 (actual):** `lint`, `typecheck`, `test` y `build` web en cada PR/push a `develop` y `main`.
 - **Fase 4:** smoke E2E en Chromium, Firefox y WebKit para los flujos con UI.
 - **Fase 14:** build y artefactos de Tauri en Windows, macOS y Linux.
 - **Fase 16:** artefactos de release en tags `v*`.
 
-Objetivo cuando esté activo:
-
-- **PR a `develop`:** `lint`, `test`, `build` web y smoke E2E cuando exista UI.
-- **PR a `main`:** `lint`, `test`, `build` de producción.
-- **Tag `v*`:** generación de artefactos de release.
-
-Mientras no haya CI, el merge se hace tras revisión manual y verificación local cuando aplique.
+Paso manual pendiente (GitHub): activar `lint`, `typecheck`, `test` y `build` como checks obligatorios en la protección de ramas de `develop` y `main`.
 
 ## Flujo diario (feature)
 
