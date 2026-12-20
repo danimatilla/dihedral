@@ -108,6 +108,15 @@ Requieren confirmación:
 - crear el repositorio remoto o cambiar su configuración
 - cualquier operación destructiva (`reset --hard`, `clean`, force push — estos últimos siguen prohibidos)
 
+## Labels de pull requests
+
+Los PRs se etiquetan automáticamente con `.github/workflows/labels.yml` al abrirse, editarse, actualizarse o reabrirse.
+
+- **Tipo** (`type:*`): se deduce del prefijo Conventional Commit del título (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `build`, `ci`). Al cambiar el título se retiran los `type:*` anteriores. Si no hay prefijo válido, el workflow avisa y no aplica ningún label de tipo.
+- **Área** (`area:*`): se deduce de las rutas modificadas según `.github/labeler.yml`: `domain`, `editor`, `preview3d`, `files`, `platform`, `ui`, `docs`, `deps`, `ci`, `tauri`. Con `sync-labels: true` se retiran las áreas que dejan de estar en el diff.
+
+Los labels deben existir en GitHub antes de que el workflow pueda aplicarlos. El workflow solo actúa en PRs del propio repositorio; en forks se omite porque el `GITHUB_TOKEN` no tiene permisos de escritura.
+
 ## Protección de ramas (GitHub)
 
 ### `develop` (rama predeterminada)
