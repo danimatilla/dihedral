@@ -1,0 +1,52 @@
+name: Labels
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    name: label
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Label areas from changed files
+        uses: actions/labeler@v7
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          configuration-path: .github/labeler.yml
+          sync-labels: true
+      - name: Label type from pull request title
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          type=$(printf '%s' "$PR_TITLE" | sed -nE 's/^([a-z]+)(\([^()]*\))?!?:.*/\1/p')
+          case "$type" in
+            feat|fix|docs|refactor|test|chore|perf|build|ci) ;;
+            *)
+              echo "No valid Conventional Commit type in title: $PR_TITLE"
+              exit 0
+              ;;
+          esac
+
+          stale=$(gh pr view "$PR_URL" --json labels --jq '[.labels[].name | select(startswith("type: "))] | join(", ")')
+          if [ -n "$stale" ]; then
+            gh pr edit "$PR_URL" --remove-label "$stale"
+          fi
+          gh pr edit "$PR_URL" --add-label "type: $type"

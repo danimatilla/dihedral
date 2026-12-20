@@ -1,0 +1,49 @@
+'area: domain':
+  - changed-files:
+      - any-glob-to-any-file: 'src/domain/**'
+
+'area: editor':
+  - changed-files:
+      - any-glob-to-any-file: 'src/features/editor/**'
+
+'area: preview3d':
+  - changed-files:
+      - any-glob-to-any-file: 'src/features/preview3d/**'
+
+'area: files':
+  - changed-files:
+      - any-glob-to-any-file: 'src/features/files/**'
+
+'area: platform':
+  - changed-files:
+      - any-glob-to-any-file: 'src/platform/**'
+
+'area: ui':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/app/**'
+          - 'src/components/**'
+          - 'src/styles/**'
+          - 'index.html'
+
+'area: docs':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'docs/**'
+          - 'specs/**'
+          - '*.md'
+
+'area: deps':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'package.json'
+          - 'package-lock.json'
+          - '.nvmrc'
+
+'area: ci':
+  - changed-files:
+      - any-glob-to-any-file: '.github/**'
+
+'area: tauri':
+  - changed-files:
+      - any-glob-to-any-file: 'src-tauri/**'

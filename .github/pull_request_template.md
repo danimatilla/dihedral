@@ -17,5 +17,6 @@
 
 ## Notes
 
+- Labels are applied automatically from the title and changed paths.
 - Related issue / context:
 - Screenshots (if UI):

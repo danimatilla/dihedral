@@ -12,20 +12,20 @@ Instrucciones para agentes que trabajen en este repositorio.
 
 ## Comandos
 
-> Pendientes de definir en la Fase 0. Actualizar esta sección cuando existan scripts reales.
-
-Comandos previstos:
-
 ```bash
 npm install
-npm run dev
-npm run build
-npm run test
-npm run lint
-npm run tauri dev
+npm run dev          # web dev server (Vite)
+npm run build        # typecheck + production build
+npm run preview      # preview production build
+npm run typecheck    # TypeScript (tsc -b)
+npm run lint         # ESLint + Prettier check
+npm run format       # Prettier write
+npm run test         # Vitest (run once)
+npm run test:watch   # Vitest (watch)
+npm run check        # lint + typecheck + test + build
 ```
 
-Antes de dar un cambio por terminado, ejecutar los comandos relevantes que existan (lint, tests, build).
+Antes de dar un cambio por terminado, ejecutar `npm run check` (o los comandos relevantes si el tooling aún no cubre todo).
 
 ## Flujo de trabajo
 
@@ -34,7 +34,8 @@ Antes de dar un cambio por terminado, ejecutar los comandos relevantes que exist
 - Conventional Commits en inglés: `type(scope): summary`. Scopes: `domain`, `editor`, `preview3d`, `files`, `platform`, `ui`, `tauri`, `docs`, `deps`, `ci`.
 - Merges híbridos: squash en `feature/* -> develop`; merge commit en `release/* -> main` y back-merges `main -> develop`; merge commit en hotfixes.
 - PRs pequeños (< 400 líneas orientativo), con descripción (qué/por qué/cómo se probó) y checklist (tests, lint, build, docs).
-- CI pendiente hasta el scaffold de Fase 0; mientras tanto, verificación manual/local cuando aplique.
+- CI activa en GitHub Actions (`.github/workflows/ci.yml`): checks `lint`, `typecheck`, `test`, `build` en PRs y pushes a `develop`/`main`. La protección de ramas debe exigir estos checks (activación manual en GitHub).
+- Labels automáticos en PRs (`.github/workflows/labels.yml`): `type:*` desde el prefijo del título y `area:*` desde `.github/labeler.yml`.
 - Skill de apoyo: skill global `git-flow` y comandos globales `/feature`, `/release`, `/hotfix`.
 - Detalle completo en [docs/WORKFLOW.md](./docs/WORKFLOW.md).
 

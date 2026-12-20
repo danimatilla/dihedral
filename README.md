@@ -4,7 +4,7 @@ Editor de dibujo diédrico para web y escritorio (Windows, macOS y Linux).
 
 Dihedral es una aplicación para construir y explorar representaciones en Sistema Diédrico Ortogonal. El lienzo 2D muestra las proyecciones sobre el plano vertical y el horizontal; una vista 3D sincronizada muestra la posición real de los elementos y anima el plegado del plano horizontal para explicar cómo se forma el dibujo sobre el papel.
 
-> **Estado:** MVP en planificación. La aplicación todavía no está implementada.
+> **Estado:** MVP en planificación. Base técnica de Fase 0 lista (scaffold + CI); la funcionalidad de la aplicación todavía no está implementada.
 
 ## Objetivos
 
@@ -47,15 +47,19 @@ Dihedral es una aplicación para construir y explorar representaciones en Sistem
 
 ## Puesta en marcha
 
-> Los scripts se añadirán al crear el proyecto (Fase 0).
+Requisitos: Node.js 24 recomendado (`.nvmrc`; mínimo `>=22`) y npm.
 
 ```bash
 npm install
-npm run dev        # versión web
-npm run tauri dev  # versión de escritorio
-npm run test       # tests unitarios
-npm run build      # build web
+npm run dev          # versión web (Vite)
+npm run test         # tests unitarios (Vitest)
+npm run lint         # ESLint + Prettier check
+npm run typecheck    # TypeScript
+npm run build        # typecheck + build web
+npm run check        # lint + typecheck + test + build
 ```
+
+> La versión de escritorio (Tauri) llegará en una fase posterior.
 
 ## Privacidad
 
