@@ -37,7 +37,7 @@ El repositorio solo contiene documentación y flujo Git. Sin una base ejecutable
 - Husky, lint-staged u otros hooks de git.
 - Configuración de editor compartida (`.vscode/`).
 - Favicon e identidad visual propia.
-- Activación de checks obligatorios en la protección de ramas de GitHub (paso manual posterior al merge).
+- Activación de checks obligatorios en la protección de ramas de GitHub (configurada tras el merge, fuera del código del repositorio).
 - Git-flow, que ya está operativo.
 
 ## Modelo de datos
@@ -86,7 +86,7 @@ Convenciones y valores fijados:
 7. **ESLint y Prettier.** Instalar `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `eslint-config-prettier` y `prettier`. Crear `eslint.config.js` (flat config, ESM) con `@eslint/js` recommended, reglas type-checked de `typescript-eslint` solo para `src/**/*.{ts,tsx}`, `react-hooks`, `react-refresh` y `eslint-config-prettier` al final; ignorar `dist/` y `coverage/`. Crear `.prettierrc.json` y `.prettierignore` según el modelo de datos. Añadir los scripts `lint` y `format`. Formatear el código nuevo con `npm run format`. Verificación: `npm run lint` pasa.
 8. **Gate local.** Añadir el script `check` y ejecutar `npm run check`. Verificación: lint, typecheck, test y build pasan en secuencia.
 9. **CI en GitHub Actions.** Crear `.github/workflows/ci.yml` con permisos `contents: read`, triggers `pull_request` y `push` sobre `develop` y `main`, y `concurrency` con `cancel-in-progress: true`. Definir cuatro jobs (`lint`, `typecheck`, `test`, `build`) que hacen checkout, configuran Node con `node-version-file: .nvmrc` y caché de npm, instalan con `npm ci` y ejecutan el script correspondiente (`npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`). Verificación: el PR de la feature ejecuta los cuatro jobs en verde.
-10. **Documentación.** Actualizar la sección de comandos de `AGENTS.md` con los scripts reales. Actualizar «Puesta en marcha» de `README.md` con los comandos vigentes y eliminar la nota de pendiente. Actualizar la sección CI de `docs/WORKFLOW.md`: CI activa, checks `lint`, `typecheck`, `test` y `build`, y activación manual de esos checks en la protección de ramas tras el merge. Verificación: `npm run check` sigue pasando y los documentos coinciden con `package.json` y `ci.yml`.
+10. **Documentación.** Actualizar la sección de comandos de `AGENTS.md` con los scripts reales. Actualizar «Puesta en marcha» de `README.md` con los comandos vigentes y eliminar la nota de pendiente. Actualizar la sección CI de `docs/WORKFLOW.md`: CI activa, checks `lint`, `typecheck`, `test` y `build`, y verificación de los checks exigidos en la protección de ramas tras el merge. Verificación: `npm run check` sigue pasando y los documentos coinciden con `package.json` y `ci.yml`.
 
 ## Criterios de aceptación
 
@@ -135,7 +135,7 @@ Convenciones y valores fijados:
 - **No: `.vscode/` compartido.** Cada desarrollador mantiene su editor; el repo no impone extensiones.
 - **No: favicon ni identidad visual en Fase 0.** Se eliminan los assets de la demo y la identidad visual llega con los temas.
 - **No: Playwright en Fase 0.** El roadmap lo incorpora en F4 con la primera UI interactiva.
-- **No: activar la protección de ramas desde el repositorio.** Es configuración manual de GitHub; el spec deja los nombres de los checks y la actualización de `docs/WORKFLOW.md`.
+- **No: activar la protección de ramas desde el repositorio.** Es configuración de GitHub; el spec deja los nombres de los checks y la actualización de `docs/WORKFLOW.md`.
 
 ## Riesgos
 
@@ -145,7 +145,7 @@ Convenciones y valores fijados:
 | `prettier --check .` falla por Markdown existente que no sigue Prettier. | `.prettierignore` excluye `*.md` y `package-lock.json`; Prettier solo valida código y configuración. |
 | Las reglas type-aware de ESLint fallan en archivos fuera de `tsconfig.app.json`. | Aplicarlas solo a `src/**/*.{ts,tsx}`; `vite.config.ts` queda en `tsconfig.node.json` y sin reglas type-aware. |
 | Vitest recoge tests de `tests/e2e` cuando se añada Playwright en F4. | `test.include` se limita a `src/**/*.test.{ts,tsx}` desde Fase 0. |
-| Los checks obligatorios no protegen los merges hasta activarlos en GitHub. | Validar los cuatro jobs en el PR de la feature y activar la protección de ramas como paso manual tras el merge; `docs/WORKFLOW.md` lo documenta. |
+| Los checks obligatorios no protegen los merges hasta configurarlos en GitHub. | Validar los cuatro jobs en el PR de la feature y configurar la protección de ramas con esos checks tras el merge; `docs/WORKFLOW.md` lo documenta. |
 
 ## Qué **no** entra en esta especificación
 
