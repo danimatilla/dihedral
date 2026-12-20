@@ -90,21 +90,21 @@ Convenciones y valores fijados:
 
 ## Criterios de aceptación
 
-- [ ] `npm ci` instala dependencias sin errores con Node 24.
-- [ ] `.nvmrc` contiene `24` y `package.json` declara `engines.node` `>=22`.
-- [ ] `npm run dev` sirve la app y muestra «Dihedral», la descripción en español y un separador de Radix, sin errores en consola ni restos de la demo de Vite.
-- [ ] `index.html` declara `lang="es"` y `<title>Dihedral</title>`.
-- [ ] `src/styles/index.css` importa Tailwind y `vite.config.ts` registra `@tailwindcss/vite`; no existe `tailwind.config.js`.
-- [ ] `npm run lint` ejecuta ESLint y `prettier --check .` y termina con código 0.
-- [ ] `npm run typecheck` termina con código 0 con los flags estrictos acordados.
-- [ ] `npm run test` ejecuta el smoke test de `App` en jsdom y pasa.
-- [ ] `npm run build` genera `dist/` y termina con código 0.
-- [ ] `npm run check` ejecuta lint, typecheck, test y build y termina con código 0.
-- [ ] `.github/workflows/ci.yml` define los jobs `lint`, `typecheck`, `test` y `build` y se dispara en PRs y pushes a `develop` y `main`.
-- [ ] El PR de la feature muestra los cuatro checks en verde.
-- [ ] Existen las carpetas de `src/` de `AGENTS.md` más `tests/e2e/`, las vacías tienen `.gitkeep`, y no existe `src-tauri/`, `.vscode/` ni alias `@/*`.
-- [ ] `package.json` no incluye Zod, Zustand, Immer, Three.js, React Three Fiber, Playwright, Husky ni lint-staged.
-- [ ] `AGENTS.md`, `README.md` y `docs/WORKFLOW.md` reflejan los scripts, el arranque y la CI reales.
+- [x] `npm ci` instala dependencias sin errores con Node 24.
+- [x] `.nvmrc` contiene `24` y `package.json` declara `engines.node` `>=22`.
+- [x] `npm run dev` sirve la app y muestra «Dihedral», la descripción en español y un separador de Radix, sin errores en consola ni restos de la demo de Vite.
+- [x] `index.html` declara `lang="es"` y `<title>Dihedral</title>`.
+- [x] `src/styles/index.css` importa Tailwind y `vite.config.ts` registra `@tailwindcss/vite`; no existe `tailwind.config.js`.
+- [x] `npm run lint` ejecuta ESLint y `prettier --check .` y termina con código 0.
+- [x] `npm run typecheck` termina con código 0 con los flags estrictos acordados.
+- [x] `npm run test` ejecuta el smoke test de `App` en jsdom y pasa.
+- [x] `npm run build` genera `dist/` y termina con código 0.
+- [x] `npm run check` ejecuta lint, typecheck, test y build y termina con código 0.
+- [x] `.github/workflows/ci.yml` define los jobs `lint`, `typecheck`, `test` y `build` y se dispara en PRs y pushes a `develop` y `main`.
+- [x] El PR de la feature muestra los cuatro checks en verde.
+- [x] Existen las carpetas de `src/` de `AGENTS.md` más `tests/e2e/`, las vacías tienen `.gitkeep`, y no existe `src-tauri/`, `.vscode/` ni alias `@/*`.
+- [x] `package.json` no incluye Zod, Zustand, Immer, Three.js, React Three Fiber, Playwright, Husky ni lint-staged.
+- [x] `AGENTS.md`, `README.md` y `docs/WORKFLOW.md` reflejan los scripts, el arranque y la CI reales.
 
 ## Decisiones tomadas y descartadas
 
