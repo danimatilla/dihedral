@@ -66,7 +66,7 @@ Registro breve de decisiones del proyecto.
 
 - **Decisión:** usar git-flow completo en GitHub, con `develop` como rama predeterminada y desarrollador único.
 - **Motivo:** separar integración (`develop`) de releases publicadas (`main`) y mantener un proceso claro para features, releases y hotfixes.
-- **Consecuencia:** merges híbridos (squash en features hacia `develop`; merge commit en releases/hotfixes y back-merges) y protección de ramas. CI obligatoria antes de merge cuando exista el scaffold; por ahora verificación manual/local. Detalle en [WORKFLOW.md](./WORKFLOW.md).
+- **Consecuencia:** merges híbridos (squash en features hacia `develop`; merge commit en releases/hotfixes y back-merges) y protección de ramas. CI obligatoria antes de merge; los checks `lint`, `typecheck`, `test` y `build` están exigidos en `develop` y `main`. Detalle en [WORKFLOW.md](./WORKFLOW.md).
 
 ## 2026-04-20 — Licencia
 
@@ -79,3 +79,9 @@ Registro breve de decisiones del proyecto.
 - **Decisión:** reorganizar el roadmap en 5 hitos y 16 fases pequeñas, con un primer flujo usable de puntos en la Fase 5. Mantener todo el alcance del MVP, pero marcar como recortables las guías 2D, los rayos de proyección, la lista de recientes, la exportación PNG, el tema Blueprint y el proyecto de ejemplo.
 - **Motivo:** evitar fases que mezclen disciplinas o concentren la QA al final, y permitir acortar el plazo sin tocar el núcleo geométrico, la vista 3D con plegado ni la persistencia local.
 - **Consecuencia:** cada fase tiene una responsabilidad, un criterio de salida y calidad continua; la release 0.1.0 puede publicarse con o sin recortables. Detalle en [ROADMAP.md](./ROADMAP.md).
+
+## 2026-12-20 — Checks obligatorios activos
+
+- **Decisión:** exigir `lint`, `typecheck`, `test` y `build` en la protección de `develop` y `main`, con `strict: false`.
+- **Motivo:** evitar merges sin verificación y mantener el flujo de desarrollador único sin fricción por ramas desactualizadas.
+- **Consecuencia:** los PRs no se pueden mergear hasta que pasen los cuatro checks; `label` sigue siendo informativo.

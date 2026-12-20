@@ -2,7 +2,7 @@
 
 Flujo de Git para Dihedral: **git-flow completo**, desarrollador único, GitHub, merges híbridos y `develop` como rama predeterminada.
 
-> **Estado:** CI de Fase 0 activa en GitHub Actions (`.github/workflows/ci.yml`). Los checks `lint`, `typecheck`, `test` y `build` deben activarse como obligatorios en la protección de ramas de GitHub (paso manual tras el merge).
+> **Estado:** CI de Fase 0 activa en GitHub Actions (`.github/workflows/ci.yml`). Los checks `lint`, `typecheck`, `test` y `build` están exigidos en la protección de ramas de GitHub de `develop` y `main`.
 
 ## Ramas
 
@@ -125,7 +125,7 @@ Los labels deben existir en GitHub antes de que el workflow pueda aplicarlos. El
 - 0 aprobaciones requeridas (modo desarrollador único).
 - Requiere historial lineal.
 - No permite force push ni borrado.
-- Checks requeridos: `lint`, `typecheck`, `test`, `build` (activar manualmente en la protección de ramas de GitHub si aún no están exigidos).
+- Checks requeridos: `lint`, `typecheck`, `test`, `build` (configurados en la protección de ramas de GitHub).
 
 ### `main`
 
@@ -133,7 +133,7 @@ Los labels deben existir en GitHub antes de que el workflow pueda aplicarlos. El
 - Convención: solo PRs desde `release/*` o `hotfix/*` (la restricción por patrón de rama se revisará cuando haya CI/rulesets avanzados).
 - No requiere historial lineal, porque usa merge commits.
 - No permite force push ni borrado.
-- Checks requeridos: `lint`, `typecheck`, `test`, `build` (activar manualmente en la protección de ramas de GitHub si aún no están exigidos).
+- Checks requeridos: `lint`, `typecheck`, `test`, `build` (configurados en la protección de ramas de GitHub).
 
 ### Tags
 
@@ -155,7 +155,7 @@ La CI crece con el proyecto:
 - **Fase 14:** build y artefactos de Tauri en Windows, macOS y Linux.
 - **Fase 16:** artefactos de release en tags `v*`.
 
-Paso manual pendiente (GitHub): activar `lint`, `typecheck`, `test` y `build` como checks obligatorios en la protección de ramas de `develop` y `main`.
+Los checks `lint`, `typecheck`, `test` y `build` están exigidos en `develop` y `main` (`strict: false`, configurados con la API de GitHub).
 
 ## Flujo diario (feature)
 
@@ -206,5 +206,5 @@ git push origin v0.1.0
 3. Crear `develop` desde `main` y hacerla rama predeterminada.
 4. Configurar protección de `main` y `develop`.
 5. Añadir `.github/pull_request_template.md` y, cuando exista el scaffold, `.github/workflows/ci.yml`.
-6. Activar checks obligatorios en la protección de ramas cuando CI esté configurado.
+6. Verificar que la CI esté configurada y que sus checks estén exigidos en la protección de ramas.
 7. Mantener este documento actualizado cuando cambie el flujo.
