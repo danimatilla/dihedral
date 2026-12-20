@@ -23,3 +23,18 @@ export function toPaper(point: Point3): PointProjections {
     vertical: projectVertical(point),
   };
 }
+
+export function fromPaper(
+  horizontal: PaperPoint,
+  vertical: PaperPoint,
+  epsilon = DEFAULT_EPSILON,
+): Point3 | null {
+  const coordinates = [horizontal.x, horizontal.y, vertical.x, vertical.y];
+  if (!coordinates.every(Number.isFinite)) {
+    return null;
+  }
+  if (Math.abs(horizontal.x - vertical.x) > epsilon) {
+    return null;
+  }
+  return { x: horizontal.x, y: horizontal.y, z: -vertical.y };
+}

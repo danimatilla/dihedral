@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_EPSILON,
+  fromPaper,
   projectHorizontal,
   projectVertical,
   toPaper,
+  type PaperPoint,
   type Point3,
 } from './point';
 
@@ -34,5 +36,74 @@ describe('paper projections', () => {
 describe('DEFAULT_EPSILON', () => {
   it('is 1e-9', () => {
     expect(DEFAULT_EPSILON).toBe(1e-9);
+  });
+});
+
+describe('fromPaper', () => {
+  const roundTripCases = [
+    ...projectionCases,
+    { name: 'first bisector', point: { x: 0, y: 2, z: 2 } },
+    { name: 'second bisector', point: { x: 0, y: 2, z: -2 } },
+  ];
+
+  it.each(roundTripCases)('reconstructs a point in $name', ({ point }) => {
+    const projections = toPaper(point);
+
+    expect(fromPaper(projections.horizontal, projections.vertical)).toEqual(point);
+  });
+
+  it('accepts an x difference within epsilon and keeps horizontal x', () => {
+    const result = fromPaper({ x: 1, y: 2 }, { x: 1 + 1e-10, y: -3 });
+
+    expect(result).toEqual({ x: 1, y: 2, z: 3 });
+  });
+
+  it('accepts an x difference exactly at epsilon', () => {
+    const result = fromPaper({ x: 0, y: 2 }, { x: DEFAULT_EPSILON, y: -3 });
+
+    expect(result).toEqual({ x: 0, y: 2, z: 3 });
+  });
+
+  it('rejects an x difference above epsilon', () => {
+    expect(fromPaper({ x: 1, y: 2 }, { x: 1 + 1e-8, y: -3 })).toBeNull();
+  });
+
+  it('uses a custom epsilon when provided', () => {
+    const horizontal: PaperPoint = { x: 1, y: 2 };
+    const vertical: PaperPoint = { x: 1.01, y: -3 };
+
+    expect(fromPaper(horizontal, vertical, 0.02)).toEqual({ x: 1, y: 2, z: 3 });
+    expect(fromPaper(horizontal, vertical)).toBeNull();
+  });
+
+  const nonFiniteCases: Array<{
+    name: string;
+    horizontal: PaperPoint;
+    vertical: PaperPoint;
+  }> = [
+    {
+      name: 'horizontal x',
+      horizontal: { x: Number.NaN, y: 2 },
+      vertical: { x: 1, y: -3 },
+    },
+    {
+      name: 'horizontal y',
+      horizontal: { x: 1, y: Number.POSITIVE_INFINITY },
+      vertical: { x: 1, y: -3 },
+    },
+    {
+      name: 'vertical x',
+      horizontal: { x: 1, y: 2 },
+      vertical: { x: Number.NEGATIVE_INFINITY, y: -3 },
+    },
+    {
+      name: 'vertical y',
+      horizontal: { x: 1, y: 2 },
+      vertical: { x: 1, y: Number.NaN },
+    },
+  ];
+
+  it.each(nonFiniteCases)('rejects non-finite $name', ({ horizontal, vertical }) => {
+    expect(fromPaper(horizontal, vertical)).toBeNull();
   });
 });
