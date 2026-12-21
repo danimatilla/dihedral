@@ -164,22 +164,22 @@ Convenciones y semántica:
 
 ## Criterios de aceptación
 
-- [ ] `src/domain/document.ts` exporta los tipos y funciones del modelo de documento, comandos e historial descritos en esta spec, incluyendo `createEmptyDocument`, `createHistory`, `executeCommand`, `undo` y `redo`.
-- [ ] `src/domain/document-schema.ts` exporta `parseDocument`, `serializeDocument` y `migrateDocument` usando Zod; `parseDocument` rechaza documentos con `schemaVersion` distinta de 1, IDs duplicados, IDs vacíos, campos faltantes o coordenadas no finitas.
-- [ ] Un documento válido con puntos hace round-trip: `parseDocument(serializeDocument(document))` devuelve un documento equivalente y preserva el orden de `points`.
-- [ ] `create-point` añade un `PointEntity` con ID explícito; falla con `DUPLICATE_ID` si el ID ya existe.
-- [ ] `move-point` reemplaza `x`, `y`, `z` del punto indicado; falla con `ENTITY_NOT_FOUND` si el ID no existe y con `NO_OP_COMMAND` si la posición no cambia.
-- [ ] `move-point` sin `collision` (o con `keep-both`) permite mover un punto a la misma posición que otro punto existente; el documento conserva ambos IDs con las mismas coordenadas.
-- [ ] `move-point` con `collision: 'merge'` sobre una posición ocupada por exactamente otro punto elimina el punto movido y conserva el punto destino; su inverso restaura el punto movido en su posición original.
-- [ ] `move-point` con `collision: 'merge'` sobre una posición ocupada por más de un punto distinto falla con `AMBIGUOUS_MERGE` y no modifica el documento.
-- [ ] `delete-point` elimina el punto indicado preservando el orden del resto; falla con `ENTITY_NOT_FOUND` si el ID no existe.
-- [ ] Para cada comando válido, aplicar su inverso tras aplicarlo restaura el documento original (reversibilidad comprobada en tests), incluyendo el caso de merge.
-- [ ] `executeCommand` sobre un comando válido añade el inverso a `past`, vacía `future` y devuelve el nuevo documento sin mutar el original.
-- [ ] `undo` y `redo` mueven comandos entre `past` y `future` de forma lineal y restauran el documento esperado; fallan con error tipado cuando no hay acción disponible.
-- [ ] El historial usa límite 100 por defecto y acepta límite configurable; al exceder el límite conserva los comandos de undo más recientes y descarta el más antiguo.
-- [ ] Las funciones de dominio no mutan documentos/comandos/historiales de entrada y no lanzan excepciones para errores esperados de validación/comando.
-- [ ] Los tests nuevos de dominio cubren casos normales y de borde (documento vacío, punto en PH/PV/LT/bisectores como coordenadas válidas, IDs duplicados, id inexistente, versión desconocida, coordenadas no finitas, límite de historial, colisión keep-both, merge y merge ambiguo).
-- [ ] `npm run check` pasa con la dependencia `zod` añadida y sin cambios fuera de `src/domain/`, `package.json`/lockfile y tests de dominio.
+- [x] `src/domain/document.ts` exporta los tipos y funciones del modelo de documento, comandos e historial descritos en esta spec, incluyendo `createEmptyDocument`, `createHistory`, `executeCommand`, `undo` y `redo`.
+- [x] `src/domain/document-schema.ts` exporta `parseDocument`, `serializeDocument` y `migrateDocument` usando Zod; `parseDocument` rechaza documentos con `schemaVersion` distinta de 1, IDs duplicados, IDs vacíos, campos faltantes o coordenadas no finitas.
+- [x] Un documento válido con puntos hace round-trip: `parseDocument(serializeDocument(document))` devuelve un documento equivalente y preserva el orden de `points`.
+- [x] `create-point` añade un `PointEntity` con ID explícito; falla con `DUPLICATE_ID` si el ID ya existe.
+- [x] `move-point` reemplaza `x`, `y`, `z` del punto indicado; falla con `ENTITY_NOT_FOUND` si el ID no existe y con `NO_OP_COMMAND` si la posición no cambia.
+- [x] `move-point` sin `collision` (o con `keep-both`) permite mover un punto a la misma posición que otro punto existente; el documento conserva ambos IDs con las mismas coordenadas.
+- [x] `move-point` con `collision: 'merge'` sobre una posición ocupada por exactamente otro punto elimina el punto movido y conserva el punto destino; su inverso restaura el punto movido en su posición original.
+- [x] `move-point` con `collision: 'merge'` sobre una posición ocupada por más de un punto distinto falla con `AMBIGUOUS_MERGE` y no modifica el documento.
+- [x] `delete-point` elimina el punto indicado preservando el orden del resto; falla con `ENTITY_NOT_FOUND` si el ID no existe.
+- [x] Para cada comando válido, aplicar su inverso tras aplicarlo restaura el documento original (reversibilidad comprobada en tests), incluyendo el caso de merge.
+- [x] `executeCommand` sobre un comando válido añade el inverso a `past`, vacía `future` y devuelve el nuevo documento sin mutar el original.
+- [x] `undo` y `redo` mueven comandos entre `past` y `future` de forma lineal y restauran el documento esperado; fallan con error tipado cuando no hay acción disponible.
+- [x] El historial usa límite 100 por defecto y acepta límite configurable; al exceder el límite conserva los comandos de undo más recientes y descarta el más antiguo.
+- [x] Las funciones de dominio no mutan documentos/comandos/historiales de entrada y no lanzan excepciones para errores esperados de validación/comando.
+- [x] Los tests nuevos de dominio cubren casos normales y de borde (documento vacío, punto en PH/PV/LT/bisectores como coordenadas válidas, IDs duplicados, id inexistente, versión desconocida, coordenadas no finitas, límite de historial, colisión keep-both, merge y merge ambiguo).
+- [x] `npm run check` pasa con la dependencia `zod` añadida y sin cambios fuera de `src/domain/`, `package.json`/lockfile y tests de dominio.
 
 ## Decisiones
 
