@@ -38,3 +38,11 @@ export function fromPaper(
   }
   return { x: horizontal.x, y: horizontal.y, z: -vertical.y };
 }
+
+export function withHorizontalProjection(point: Point3, horizontal: PaperPoint): Point3 {
+  return { x: horizontal.x, y: horizontal.y, z: point.z };
+}
+
+export function withVerticalProjection(point: Point3, vertical: PaperPoint): Point3 {
+  return { x: vertical.x, y: point.y, z: -vertical.y };
+}

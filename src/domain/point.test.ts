@@ -5,6 +5,8 @@ import {
   projectHorizontal,
   projectVertical,
   toPaper,
+  withHorizontalProjection,
+  withVerticalProjection,
   type PaperPoint,
   type Point3,
 } from './point';
@@ -105,5 +107,33 @@ describe('fromPaper', () => {
 
   it.each(nonFiniteCases)('rejects non-finite $name', ({ horizontal, vertical }) => {
     expect(fromPaper(horizontal, vertical)).toBeNull();
+  });
+});
+
+describe('withHorizontalProjection', () => {
+  it('updates x and y and keeps z', () => {
+    const point: Point3 = { x: 1, y: 2, z: 3 };
+
+    const result = withHorizontalProjection(point, { x: 7, y: -4 });
+
+    expect(result).toEqual({ x: 7, y: -4, z: 3 });
+    expect(toPaper(result)).toEqual({
+      horizontal: { x: 7, y: -4 },
+      vertical: { x: 7, y: -3 },
+    });
+  });
+});
+
+describe('withVerticalProjection', () => {
+  it('updates x and z and keeps y', () => {
+    const point: Point3 = { x: 1, y: 2, z: 3 };
+
+    const result = withVerticalProjection(point, { x: -7, y: -4 });
+
+    expect(result).toEqual({ x: -7, y: 2, z: 4 });
+    expect(toPaper(result)).toEqual({
+      horizontal: { x: -7, y: 2 },
+      vertical: { x: -7, y: -4 },
+    });
   });
 });
