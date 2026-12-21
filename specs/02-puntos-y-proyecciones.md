@@ -103,20 +103,20 @@ Convenciones y semántica:
 
 ## Criterios de aceptación
 
-- [ ] `src/domain/point.ts` exporta `DEFAULT_EPSILON`, `Point3`, `PaperPoint`, `PointPosition`, `PointClassification`, `PointProjections`, `projectHorizontal`, `projectVertical`, `toPaper`, `fromPaper`, `withHorizontalProjection`, `withVerticalProjection` y `classifyPoint`.
-- [ ] `DEFAULT_EPSILON` vale `1e-9`; `classifyPoint` y `fromPaper` aceptan un `epsilon` opcional que sustituye al valor por defecto.
-- [ ] `projectHorizontal({ x, y, z })` devuelve `{ x, y }` y `projectVertical({ x, y, z })` devuelve `{ x, y: -z }`; `toPaper` devuelve ambas proyecciones.
-- [ ] `fromPaper(toPaper(p).horizontal, toPaper(p).vertical)` devuelve un `Point3` igual a `p` en los cuatro cuadrantes, PH, PV, LT y ambos bisectores.
-- [ ] `fromPaper` devuelve `null` si alguna coordenada no es finita o si `|horizontal.x - vertical.x| > epsilon`; si la diferencia es `<= epsilon`, devuelve un punto con `x = horizontal.x`.
-- [ ] `withHorizontalProjection` actualiza `x` e `y` y conserva `z`; `withVerticalProjection` actualiza `x` y `z` y conserva `y`.
-- [ ] `classifyPoint` devuelve `first-quadrant` para `y > epsilon` y `z > epsilon`, `second-quadrant` para `y < -epsilon` y `z > epsilon`, `third-quadrant` para `y < -epsilon` y `z < -epsilon`, y `fourth-quadrant` para `y > epsilon` y `z < -epsilon`.
-- [ ] `classifyPoint` devuelve `on-horizontal-plane` cuando `|z| <= epsilon` y `|y| > epsilon`; `on-vertical-plane` cuando `|y| <= epsilon` y `|z| > epsilon`; y `on-ground-line` cuando ambos están dentro de `epsilon`.
-- [ ] `onHorizontalPlane` es `|z| <= epsilon`, `onVerticalPlane` es `|y| <= epsilon`, `onGroundLine` es ambos, `onFirstBisector` es `|y - z| <= epsilon` y `onSecondBisector` es `|y + z| <= epsilon`; un punto en LT pertenece a ambos bisectores.
-- [ ] Un punto del primer bisector fuera de LT como `(0, 2, 2)` o `(0, -2, -2)` tiene `onFirstBisector: true` y `onSecondBisector: false`; uno del segundo bisector como `(0, 2, -2)` o `(0, -2, 2)` tiene `onSecondBisector: true` y `onFirstBisector: false`.
-- [ ] Los tests de `src/domain/point.test.ts` se ejecutan en entorno `node` y cubren casos normales, límite, `epsilon` personalizado y rechazo de entradas incoherentes o no finitas.
-- [ ] `src/domain/point.ts` no importa React, Three.js, Zustand, DOM ni APIs de Tauri, y `package.json` no gana dependencias.
-- [ ] `src/domain/.gitkeep` ya no existe.
-- [ ] `npm run check` termina con código 0 (lint, typecheck, test y build).
+- [x] `src/domain/point.ts` exporta `DEFAULT_EPSILON`, `Point3`, `PaperPoint`, `PointPosition`, `PointClassification`, `PointProjections`, `projectHorizontal`, `projectVertical`, `toPaper`, `fromPaper`, `withHorizontalProjection`, `withVerticalProjection` y `classifyPoint`.
+- [x] `DEFAULT_EPSILON` vale `1e-9`; `classifyPoint` y `fromPaper` aceptan un `epsilon` opcional que sustituye al valor por defecto.
+- [x] `projectHorizontal({ x, y, z })` devuelve `{ x, y }` y `projectVertical({ x, y, z })` devuelve `{ x, y: -z }`; `toPaper` devuelve ambas proyecciones.
+- [x] `fromPaper(toPaper(p).horizontal, toPaper(p).vertical)` devuelve un `Point3` igual a `p` en los cuatro cuadrantes, PH, PV, LT y ambos bisectores.
+- [x] `fromPaper` devuelve `null` si alguna coordenada no es finita o si `|horizontal.x - vertical.x| > epsilon`; si la diferencia es `<= epsilon`, devuelve un punto con `x = horizontal.x`.
+- [x] `withHorizontalProjection` actualiza `x` e `y` y conserva `z`; `withVerticalProjection` actualiza `x` y `z` y conserva `y`.
+- [x] `classifyPoint` devuelve `first-quadrant` para `y > epsilon` y `z > epsilon`, `second-quadrant` para `y < -epsilon` y `z > epsilon`, `third-quadrant` para `y < -epsilon` y `z < -epsilon`, y `fourth-quadrant` para `y > epsilon` y `z < -epsilon`.
+- [x] `classifyPoint` devuelve `on-horizontal-plane` cuando `|z| <= epsilon` y `|y| > epsilon`; `on-vertical-plane` cuando `|y| <= epsilon` y `|z| > epsilon`; y `on-ground-line` cuando ambos están dentro de `epsilon`.
+- [x] `onHorizontalPlane` es `|z| <= epsilon`, `onVerticalPlane` es `|y| <= epsilon`, `onGroundLine` es ambos, `onFirstBisector` es `|y - z| <= epsilon` y `onSecondBisector` es `|y + z| <= epsilon`; un punto en LT pertenece a ambos bisectores.
+- [x] Un punto del primer bisector fuera de LT como `(0, 2, 2)` o `(0, -2, -2)` tiene `onFirstBisector: true` y `onSecondBisector: false`; uno del segundo bisector como `(0, 2, -2)` o `(0, -2, 2)` tiene `onSecondBisector: true` y `onFirstBisector: false`.
+- [x] Los tests de `src/domain/point.test.ts` se ejecutan en entorno `node` y cubren casos normales, límite, `epsilon` personalizado y rechazo de entradas incoherentes o no finitas.
+- [x] `src/domain/point.ts` no importa React, Three.js, Zustand, DOM ni APIs de Tauri, y `package.json` no gana dependencias.
+- [x] `src/domain/.gitkeep` ya no existe.
+- [x] `npm run check` termina con código 0 (lint, typecheck, test y build).
 
 ## Decisiones tomadas y descartadas
 
