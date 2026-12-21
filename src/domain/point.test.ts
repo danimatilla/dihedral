@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_EPSILON,
+  POINT_POSITIONS,
   classifyPoint,
   fromPaper,
   projectHorizontal,
@@ -10,7 +11,6 @@ import {
   withVerticalProjection,
   type PaperPoint,
   type Point3,
-  type PointPosition,
 } from './point';
 
 const projectionCases: Array<{ name: string; point: Point3 }> = [
@@ -40,6 +40,20 @@ describe('paper projections', () => {
 describe('DEFAULT_EPSILON', () => {
   it('is 1e-9', () => {
     expect(DEFAULT_EPSILON).toBe(1e-9);
+  });
+});
+
+describe('POINT_POSITIONS', () => {
+  it('keeps stable literal values for document and UI compatibility', () => {
+    expect(POINT_POSITIONS).toEqual({
+      FIRST_QUADRANT: 'first-quadrant',
+      SECOND_QUADRANT: 'second-quadrant',
+      THIRD_QUADRANT: 'third-quadrant',
+      FOURTH_QUADRANT: 'fourth-quadrant',
+      ON_HORIZONTAL_PLANE: 'on-horizontal-plane',
+      ON_VERTICAL_PLANE: 'on-vertical-plane',
+      ON_GROUND_LINE: 'on-ground-line',
+    });
   });
 });
 
@@ -141,43 +155,43 @@ describe('withVerticalProjection', () => {
 });
 
 describe('classifyPoint', () => {
-  const positionCases: Array<{
-    name: string;
-    point: Point3;
-    position: PointPosition;
-  }> = [
-    { name: 'first quadrant', point: { x: 3, y: 2, z: 4 }, position: 'first-quadrant' },
+  const positionCases = [
+    {
+      name: 'first quadrant',
+      point: { x: 3, y: 2, z: 4 },
+      position: POINT_POSITIONS.FIRST_QUADRANT,
+    },
     {
       name: 'second quadrant',
       point: { x: -3, y: -2, z: 4 },
-      position: 'second-quadrant',
+      position: POINT_POSITIONS.SECOND_QUADRANT,
     },
     {
       name: 'third quadrant',
       point: { x: 3, y: -2, z: -4 },
-      position: 'third-quadrant',
+      position: POINT_POSITIONS.THIRD_QUADRANT,
     },
     {
       name: 'fourth quadrant',
       point: { x: -3, y: 2, z: -4 },
-      position: 'fourth-quadrant',
+      position: POINT_POSITIONS.FOURTH_QUADRANT,
     },
     {
       name: 'horizontal plane',
       point: { x: 3, y: 2, z: 0 },
-      position: 'on-horizontal-plane',
+      position: POINT_POSITIONS.ON_HORIZONTAL_PLANE,
     },
     {
       name: 'vertical plane',
       point: { x: -3, y: 0, z: 4 },
-      position: 'on-vertical-plane',
+      position: POINT_POSITIONS.ON_VERTICAL_PLANE,
     },
     {
       name: 'ground line',
       point: { x: 3, y: 0, z: 0 },
-      position: 'on-ground-line',
+      position: POINT_POSITIONS.ON_GROUND_LINE,
     },
-  ];
+  ] as const;
 
   it.each(positionCases)('classifies the position in $name', ({ point, position }) => {
     expect(classifyPoint(point).position).toBe(position);
@@ -192,7 +206,7 @@ describe('classifyPoint', () => {
       name: 'horizontal plane',
       point: { x: 0, y: 2, z: 0 },
       expected: {
-        position: 'on-horizontal-plane',
+        position: POINT_POSITIONS.ON_HORIZONTAL_PLANE,
         onHorizontalPlane: true,
         onVerticalPlane: false,
         onGroundLine: false,
@@ -204,7 +218,7 @@ describe('classifyPoint', () => {
       name: 'vertical plane',
       point: { x: 0, y: 0, z: 2 },
       expected: {
-        position: 'on-vertical-plane',
+        position: POINT_POSITIONS.ON_VERTICAL_PLANE,
         onHorizontalPlane: false,
         onVerticalPlane: true,
         onGroundLine: false,
@@ -216,7 +230,7 @@ describe('classifyPoint', () => {
       name: 'ground line',
       point: { x: 5, y: 0, z: 0 },
       expected: {
-        position: 'on-ground-line',
+        position: POINT_POSITIONS.ON_GROUND_LINE,
         onHorizontalPlane: true,
         onVerticalPlane: true,
         onGroundLine: true,
@@ -230,42 +244,36 @@ describe('classifyPoint', () => {
     expect(classifyPoint(point)).toEqual(expected);
   });
 
-  const bisectorCases: Array<{
-    name: string;
-    point: Point3;
-    position: PointPosition;
-    onFirstBisector: boolean;
-    onSecondBisector: boolean;
-  }> = [
+  const bisectorCases = [
     {
       name: 'first bisector, positive side',
       point: { x: 0, y: 2, z: 2 },
-      position: 'first-quadrant',
+      position: POINT_POSITIONS.FIRST_QUADRANT,
       onFirstBisector: true,
       onSecondBisector: false,
     },
     {
       name: 'first bisector, negative side',
       point: { x: 0, y: -2, z: -2 },
-      position: 'third-quadrant',
+      position: POINT_POSITIONS.THIRD_QUADRANT,
       onFirstBisector: true,
       onSecondBisector: false,
     },
     {
       name: 'second bisector, positive y',
       point: { x: 0, y: 2, z: -2 },
-      position: 'fourth-quadrant',
+      position: POINT_POSITIONS.FOURTH_QUADRANT,
       onFirstBisector: false,
       onSecondBisector: true,
     },
     {
       name: 'second bisector, negative y',
       point: { x: 0, y: -2, z: 2 },
-      position: 'second-quadrant',
+      position: POINT_POSITIONS.SECOND_QUADRANT,
       onFirstBisector: false,
       onSecondBisector: true,
     },
-  ];
+  ] as const;
 
   it.each(bisectorCases)('detects $name', (expected) => {
     expect(classifyPoint(expected.point)).toMatchObject({
@@ -277,7 +285,7 @@ describe('classifyPoint', () => {
 
   it('includes values exactly at epsilon', () => {
     expect(classifyPoint({ x: 0, y: DEFAULT_EPSILON, z: DEFAULT_EPSILON })).toMatchObject({
-      position: 'on-ground-line',
+      position: POINT_POSITIONS.ON_GROUND_LINE,
       onHorizontalPlane: true,
       onVerticalPlane: true,
       onGroundLine: true,
@@ -285,7 +293,7 @@ describe('classifyPoint', () => {
       onSecondBisector: false,
     });
     expect(classifyPoint({ x: 0, y: DEFAULT_EPSILON, z: -DEFAULT_EPSILON })).toMatchObject({
-      position: 'on-ground-line',
+      position: POINT_POSITIONS.ON_GROUND_LINE,
       onFirstBisector: false,
       onSecondBisector: true,
     });
@@ -293,7 +301,7 @@ describe('classifyPoint', () => {
 
   it('excludes values just outside epsilon', () => {
     expect(classifyPoint({ x: 0, y: 2 * DEFAULT_EPSILON, z: 2 * DEFAULT_EPSILON })).toMatchObject({
-      position: 'first-quadrant',
+      position: POINT_POSITIONS.FIRST_QUADRANT,
       onHorizontalPlane: false,
       onVerticalPlane: false,
       onGroundLine: false,
@@ -303,8 +311,8 @@ describe('classifyPoint', () => {
   it('uses a custom epsilon for planes', () => {
     const point: Point3 = { x: 0, y: 0.001, z: 0.002 };
 
-    expect(classifyPoint(point, 0.01).position).toBe('on-ground-line');
-    expect(classifyPoint(point).position).toBe('first-quadrant');
+    expect(classifyPoint(point, 0.01).position).toBe(POINT_POSITIONS.ON_GROUND_LINE);
+    expect(classifyPoint(point).position).toBe(POINT_POSITIONS.FIRST_QUADRANT);
   });
 
   it('uses a custom epsilon for bisectors', () => {

@@ -1,24 +1,18 @@
-import { describe, expect, it } from 'vitest';
-import {
-  SCHEMA_VERSION,
-  createEmptyDocument,
-  type Document,
-  type DomainError,
-  type DomainResult,
-} from './document';
+﻿import { describe, expect, it } from 'vitest';
+import { DOMAIN_ERROR_CODES, SCHEMA_VERSION, createEmptyDocument, type Document } from './document';
 import { migrateDocument, parseDocument, serializeDocument } from './document-schema';
 
-function expectOk<T>(result: DomainResult<T>): T {
+function expectOk<T>(result: { ok: true; value: T } | { ok: false; error: unknown }): T {
   expect(result.ok).toBe(true);
   if (!result.ok) {
-    throw new Error(`Expected ok result, got ${result.error.code}: ${result.error.message}`);
+    throw new Error('Expected ok result');
   }
   return result.value;
 }
 
-function expectError(result: DomainResult<unknown>): DomainError {
+function expectError(result: { ok: boolean; error?: { code: string; message: string } }) {
   expect(result.ok).toBe(false);
-  if (result.ok) {
+  if (result.ok || !result.error) {
     throw new Error('Expected error result');
   }
   return result.error;
@@ -65,7 +59,7 @@ describe('parseDocument / serializeDocument', () => {
 
   it('rejects unknown schema version', () => {
     const error = expectError(parseDocument({ schemaVersion: 2, points: [] }));
-    expect(error.code).toBe('INVALID_DOCUMENT');
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 
   it('rejects duplicate point ids', () => {
@@ -78,7 +72,7 @@ describe('parseDocument / serializeDocument', () => {
         ],
       }),
     );
-    expect(error.code).toBe('INVALID_DOCUMENT');
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
     expect(error.message).toContain('Duplicate point id');
   });
 
@@ -89,7 +83,7 @@ describe('parseDocument / serializeDocument', () => {
         points: [{ id: '', x: 0, y: 0, z: 0 }],
       }),
     );
-    expect(error.code).toBe('INVALID_DOCUMENT');
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 
   it('rejects missing fields', () => {
@@ -99,7 +93,7 @@ describe('parseDocument / serializeDocument', () => {
         points: [{ id: 'p1', x: 0, y: 0 }],
       }),
     );
-    expect(error.code).toBe('INVALID_DOCUMENT');
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 
   it('rejects non-finite coordinates', () => {
@@ -109,7 +103,7 @@ describe('parseDocument / serializeDocument', () => {
         points: [{ id: 'p1', x: Number.NaN, y: 0, z: 0 }],
       }),
     );
-    expect(nan.code).toBe('INVALID_DOCUMENT');
+    expect(nan.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
 
     const inf = expectError(
       parseDocument({
@@ -117,12 +111,12 @@ describe('parseDocument / serializeDocument', () => {
         points: [{ id: 'p1', x: 0, y: Number.POSITIVE_INFINITY, z: 0 }],
       }),
     );
-    expect(inf.code).toBe('INVALID_DOCUMENT');
+    expect(inf.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 
   it('rejects invalid JSON string input', () => {
     const error = expectError(parseDocument('{not-json'));
-    expect(error.code).toBe('INVALID_DOCUMENT');
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 });
 
@@ -134,6 +128,6 @@ describe('migrateDocument', () => {
 
   it('rejects unknown versions', () => {
     const error = expectError(migrateDocument({ schemaVersion: 99, points: [] }));
-    expect(error.code).toBe('INVALID_DOCUMENT');
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 });

@@ -4,14 +4,17 @@ export type Point3 = { x: number; y: number; z: number };
 
 export type PaperPoint = { x: number; y: number };
 
-export type PointPosition =
-  | 'first-quadrant'
-  | 'second-quadrant'
-  | 'third-quadrant'
-  | 'fourth-quadrant'
-  | 'on-horizontal-plane'
-  | 'on-vertical-plane'
-  | 'on-ground-line';
+export const POINT_POSITIONS = {
+  FIRST_QUADRANT: 'first-quadrant',
+  SECOND_QUADRANT: 'second-quadrant',
+  THIRD_QUADRANT: 'third-quadrant',
+  FOURTH_QUADRANT: 'fourth-quadrant',
+  ON_HORIZONTAL_PLANE: 'on-horizontal-plane',
+  ON_VERTICAL_PLANE: 'on-vertical-plane',
+  ON_GROUND_LINE: 'on-ground-line',
+} as const;
+
+export type PointPosition = (typeof POINT_POSITIONS)[keyof typeof POINT_POSITIONS];
 
 export type PointClassification = {
   position: PointPosition;
@@ -72,19 +75,19 @@ export function classifyPoint(point: Point3, epsilon = DEFAULT_EPSILON): PointCl
 
   let position: PointPosition;
   if (onGroundLine) {
-    position = 'on-ground-line';
+    position = POINT_POSITIONS.ON_GROUND_LINE;
   } else if (onHorizontalPlane) {
-    position = 'on-horizontal-plane';
+    position = POINT_POSITIONS.ON_HORIZONTAL_PLANE;
   } else if (onVerticalPlane) {
-    position = 'on-vertical-plane';
+    position = POINT_POSITIONS.ON_VERTICAL_PLANE;
   } else if (point.y > epsilon && point.z > epsilon) {
-    position = 'first-quadrant';
+    position = POINT_POSITIONS.FIRST_QUADRANT;
   } else if (point.y < -epsilon && point.z > epsilon) {
-    position = 'second-quadrant';
+    position = POINT_POSITIONS.SECOND_QUADRANT;
   } else if (point.y < -epsilon && point.z < -epsilon) {
-    position = 'third-quadrant';
+    position = POINT_POSITIONS.THIRD_QUADRANT;
   } else {
-    position = 'fourth-quadrant';
+    position = POINT_POSITIONS.FOURTH_QUADRANT;
   }
 
   return {

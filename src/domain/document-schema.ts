@@ -1,5 +1,5 @@
-import { z } from 'zod';
-import { SCHEMA_VERSION, type Document, type DomainResult } from './document';
+﻿import { z } from 'zod';
+import { DOMAIN_ERROR_CODES, SCHEMA_VERSION, type Document, type DomainResult } from './document';
 
 export type ParseDocumentResult = DomainResult<Document>;
 
@@ -36,7 +36,7 @@ function invalidDocument(message: string): DomainResult<never> {
   return {
     ok: false,
     error: {
-      code: 'INVALID_DOCUMENT',
+      code: DOMAIN_ERROR_CODES.INVALID_DOCUMENT,
       message,
     },
   };

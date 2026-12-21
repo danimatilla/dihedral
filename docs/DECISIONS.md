@@ -85,3 +85,9 @@ Registro breve de decisiones del proyecto.
 - **Decisión:** exigir `lint`, `typecheck`, `test` y `build` en la protección de `develop` y `main`, con `strict: false`.
 - **Motivo:** evitar merges sin verificación y mantener el flujo de desarrollador único sin fricción por ramas desactualizadas.
 - **Consecuencia:** los PRs no se pueden mergear hasta que pasen los cuatro checks; `label` sigue siendo informativo.
+
+## 2026-12-21 — Constantes de dominio con `as const`
+
+- **Decisión:** definir valores de dominio repetidos (`PointPosition`, tipos de comando, modos de colisión y códigos de error) como objetos `as const` con tipos derivados por unión, en lugar de literales dispersos o `enum`.
+- **Motivo:** evitar strings mágicos, mantener autocompletado/narrowing y una única fuente de verdad sin romper `erasableSyntaxOnly`.
+- **Consecuencia:** los literales quedan fijados por contrato (tests los verifican); nuevas variantes se añaden en la constante y el tipo se actualiza automáticamente.
