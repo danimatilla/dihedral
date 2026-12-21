@@ -1,6 +1,6 @@
 # SPEC 01 — Fase 0: base técnica
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** Ninguna
 > **Date:** 2026-12-20
 > **Objective:** Dejar un proyecto Vite + React + TypeScript con Tailwind CSS v4, Radix UI, ESLint, Prettier, Vitest y CI que arranca con un shell mínimo y pasa lint, typecheck, test y build en cada PR.
