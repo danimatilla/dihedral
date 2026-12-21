@@ -42,6 +42,21 @@ describe('parseDocument / serializeDocument', () => {
     expect(expectOk(result)).toEqual(document);
   });
 
+  it('accepts points on PH, PV, LT and bisectors as valid coordinates', () => {
+    const document: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'ph', x: 1, y: 2, z: 0 },
+        { id: 'pv', x: 2, y: 0, z: 3 },
+        { id: 'lt', x: 3, y: 0, z: 0 },
+        { id: 'b1', x: 4, y: 5, z: 5 },
+        { id: 'b2', x: 5, y: -2, z: 2 },
+      ],
+    };
+
+    expect(expectOk(parseDocument(document))).toEqual(document);
+  });
+
   it('preserves distinct points that share the same position', () => {
     const document: Document = {
       schemaVersion: SCHEMA_VERSION,
