@@ -1,0 +1,532 @@
+﻿import { describe, expect, it } from 'vitest';
+import {
+  applyCommand,
+  COLLISION_MODES,
+  COMMAND_TYPES,
+  createEmptyDocument,
+  createHistory,
+  DOMAIN_ERROR_CODES,
+  executeCommand,
+  redo,
+  undo,
+  type Command,
+  type Document,
+  type DomainError,
+  type DomainResult,
+} from './document';
+
+function expectOk<T>(result: DomainResult<T>): T {
+  expect(result.ok).toBe(true);
+  if (!result.ok) {
+    throw new Error(`Expected ok result, got ${result.error.code}: ${result.error.message}`);
+  }
+  return result.value;
+}
+
+function expectError(result: DomainResult<unknown>): DomainError {
+  expect(result.ok).toBe(false);
+  if (result.ok) {
+    throw new Error('Expected error result');
+  }
+  return result.error;
+}
+
+function docWith(points: Document['points']): Document {
+  return { schemaVersion: 1, points };
+}
+
+describe('domain constants', () => {
+  it('keeps stable command type values', () => {
+    expect(COMMAND_TYPES).toEqual({
+      CREATE_POINT: 'create-point',
+      MOVE_POINT: 'move-point',
+      DELETE_POINT: 'delete-point',
+    });
+  });
+
+  it('keeps stable collision mode values', () => {
+    expect(COLLISION_MODES).toEqual({
+      MERGE: 'merge',
+      KEEP_BOTH: 'keep-both',
+    });
+  });
+
+  it('keeps stable domain error code values', () => {
+    expect(DOMAIN_ERROR_CODES).toEqual({
+      INVALID_DOCUMENT: 'INVALID_DOCUMENT',
+      INVALID_COMMAND: 'INVALID_COMMAND',
+      DUPLICATE_ID: 'DUPLICATE_ID',
+      ENTITY_NOT_FOUND: 'ENTITY_NOT_FOUND',
+      NO_OP_COMMAND: 'NO_OP_COMMAND',
+      AMBIGUOUS_MERGE: 'AMBIGUOUS_MERGE',
+    });
+  });
+});
+
+describe('create-point', () => {
+  it('adds a point with explicit id', () => {
+    const document = createEmptyDocument();
+    const command: Command = {
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'p1', x: 1, y: 2, z: 3 },
+    };
+
+    const result = expectOk(applyCommand(document, command));
+
+    expect(result.document.points).toEqual([{ id: 'p1', x: 1, y: 2, z: 3 }]);
+    expect(result.inverse).toEqual({ type: COMMAND_TYPES.DELETE_POINT, pointId: 'p1' });
+    expect(document.points).toEqual([]); // no mutation
+  });
+
+  it('allows creating a point at an occupied position', () => {
+    const document = docWith([{ id: 'a', x: 1, y: 2, z: 3 }]);
+    const result = expectOk(
+      applyCommand(document, {
+        type: COMMAND_TYPES.CREATE_POINT,
+        point: { id: 'b', x: 1, y: 2, z: 3 },
+      }),
+    );
+
+    expect(result.document.points.map((p) => p.id)).toEqual(['a', 'b']);
+  });
+
+  it('fails with DUPLICATE_ID when id already exists', () => {
+    const document = docWith([{ id: 'p1', x: 0, y: 0, z: 0 }]);
+
+    const error = expectError(
+      applyCommand(document, {
+        type: COMMAND_TYPES.CREATE_POINT,
+        point: { id: 'p1', x: 1, y: 2, z: 3 },
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.DUPLICATE_ID);
+    expect(document.points).toHaveLength(1);
+  });
+
+  it('fails with INVALID_COMMAND for non-finite coordinates', () => {
+    const error = expectError(
+      applyCommand(createEmptyDocument(), {
+        type: COMMAND_TYPES.CREATE_POINT,
+        point: { id: 'p1', x: Number.NaN, y: 0, z: 0 },
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+  });
+});
+
+describe('move-point', () => {
+  it('replaces x, y, z for the target point', () => {
+    const document = docWith([
+      { id: 'p1', x: 1, y: 2, z: 3 },
+      { id: 'p2', x: 0, y: 0, z: 0 },
+    ]);
+
+    const result = expectOk(
+      applyCommand(document, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'p1',
+        to: { x: 9, y: 8, z: 7 },
+      }),
+    );
+
+    expect(result.document.points).toEqual([
+      { id: 'p1', x: 9, y: 8, z: 7 },
+      { id: 'p2', x: 0, y: 0, z: 0 },
+    ]);
+    expect(result.inverse).toEqual({
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'p1',
+      to: { x: 1, y: 2, z: 3 },
+      collision: COLLISION_MODES.KEEP_BOTH,
+    });
+  });
+
+  it('fails with ENTITY_NOT_FOUND when point does not exist', () => {
+    const error = expectError(
+      applyCommand(createEmptyDocument(), {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'missing',
+        to: { x: 1, y: 1, z: 1 },
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+  });
+
+  it('fails with NO_OP_COMMAND when position does not change', () => {
+    const document = docWith([{ id: 'p1', x: 1, y: 2, z: 3 }]);
+
+    const error = expectError(
+      applyCommand(document, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'p1',
+        to: { x: 1, y: 2, z: 3 },
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.NO_OP_COMMAND);
+  });
+
+  it('keep-both by default allows moving onto another point position', () => {
+    const document = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 2, z: 3 },
+    ]);
+
+    const result = expectOk(
+      applyCommand(document, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'a',
+        to: { x: 1, y: 2, z: 3 },
+      }),
+    );
+
+    expect(result.document.points).toEqual([
+      { id: 'a', x: 1, y: 2, z: 3 },
+      { id: 'b', x: 1, y: 2, z: 3 },
+    ]);
+  });
+
+  it('keep-both explicit allows moving onto another point position', () => {
+    const document = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 2, z: 3 },
+    ]);
+
+    const result = expectOk(
+      applyCommand(document, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'a',
+        to: { x: 1, y: 2, z: 3 },
+        collision: COLLISION_MODES.KEEP_BOTH,
+      }),
+    );
+
+    expect(result.document.points.map((p) => p.id)).toEqual(['a', 'b']);
+  });
+
+  it('merge removes moved source and keeps target when exactly one occupant exists', () => {
+    const document = docWith([
+      { id: 'source', x: 0, y: 0, z: 0 },
+      { id: 'target', x: 1, y: 2, z: 3 },
+      { id: 'other', x: 9, y: 9, z: 9 },
+    ]);
+
+    const result = expectOk(
+      applyCommand(document, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 1, y: 2, z: 3 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+
+    expect(result.document.points).toEqual([
+      { id: 'target', x: 1, y: 2, z: 3 },
+      { id: 'other', x: 9, y: 9, z: 9 },
+    ]);
+    expect(result.inverse).toEqual({
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'source', x: 0, y: 0, z: 0 },
+      index: 0,
+    });
+  });
+
+  it('merge to a free position behaves like a normal move', () => {
+    const document = docWith([{ id: 'p1', x: 0, y: 0, z: 0 }]);
+
+    const result = expectOk(
+      applyCommand(document, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'p1',
+        to: { x: 5, y: 6, z: 7 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+
+    expect(result.document.points).toEqual([{ id: 'p1', x: 5, y: 6, z: 7 }]);
+    expect(result.inverse).toEqual({
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'p1',
+      to: { x: 0, y: 0, z: 0 },
+      collision: COLLISION_MODES.KEEP_BOTH,
+    });
+  });
+
+  it('merge fails with AMBIGUOUS_MERGE when more than one point occupies destination', () => {
+    const document = docWith([
+      { id: 'source', x: 0, y: 0, z: 0 },
+      { id: 't1', x: 1, y: 1, z: 1 },
+      { id: 't2', x: 1, y: 1, z: 1 },
+    ]);
+
+    const error = expectError(
+      applyCommand(document, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 1, y: 1, z: 1 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.AMBIGUOUS_MERGE);
+    expect(document.points).toHaveLength(3); // unchanged
+  });
+});
+
+describe('delete-point', () => {
+  it('removes the point and preserves relative order of remaining points', () => {
+    const document = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 0, z: 0 },
+      { id: 'c', x: 2, y: 0, z: 0 },
+    ]);
+
+    const result = expectOk(
+      applyCommand(document, { type: COMMAND_TYPES.DELETE_POINT, pointId: 'b' }),
+    );
+
+    expect(result.document.points).toEqual([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'c', x: 2, y: 0, z: 0 },
+    ]);
+    expect(result.inverse).toEqual({
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'b', x: 1, y: 0, z: 0 },
+      index: 1,
+    });
+  });
+
+  it('fails with ENTITY_NOT_FOUND when point does not exist', () => {
+    const error = expectError(
+      applyCommand(createEmptyDocument(), {
+        type: COMMAND_TYPES.DELETE_POINT,
+        pointId: 'missing',
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+  });
+});
+
+describe('reversibility', () => {
+  it('create-point inverse restores original document', () => {
+    const original = docWith([{ id: 'a', x: 0, y: 0, z: 0 }]);
+    const command: Command = {
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'b', x: 1, y: 2, z: 3 },
+    };
+
+    const applied = expectOk(applyCommand(original, command));
+    const restored = expectOk(applyCommand(applied.document, applied.inverse));
+
+    expect(restored.document).toEqual(original);
+  });
+
+  it('move-point inverse restores original document', () => {
+    const original = docWith([{ id: 'p1', x: 1, y: 2, z: 3 }]);
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'p1',
+        to: { x: 9, y: 8, z: 7 },
+      }),
+    );
+    const restored = expectOk(applyCommand(applied.document, applied.inverse));
+
+    expect(restored.document).toEqual(original);
+  });
+
+  it('delete-point inverse restores original document including order', () => {
+    const original = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 0, z: 0 },
+      { id: 'c', x: 2, y: 0, z: 0 },
+    ]);
+    const applied = expectOk(
+      applyCommand(original, { type: COMMAND_TYPES.DELETE_POINT, pointId: 'b' }),
+    );
+    const restored = expectOk(applyCommand(applied.document, applied.inverse));
+
+    expect(restored.document).toEqual(original);
+  });
+
+  it('merge move inverse restores moved point to original position', () => {
+    const original = docWith([
+      { id: 'source', x: 0, y: 0, z: 0 },
+      { id: 'target', x: 1, y: 2, z: 3 },
+      { id: 'other', x: 9, y: 9, z: 9 },
+    ]);
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 1, y: 2, z: 3 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+    const restored = expectOk(applyCommand(applied.document, applied.inverse));
+
+    expect(restored.document).toEqual(original);
+  });
+});
+
+describe('history', () => {
+  it('uses default limit 100', () => {
+    const history = expectOk(createHistory());
+    expect(history).toEqual({ past: [], future: [], limit: 100 });
+  });
+
+  it('accepts configurable limit', () => {
+    const history = expectOk(createHistory(5));
+    expect(history.limit).toBe(5);
+  });
+
+  it('rejects invalid history limits', () => {
+    expect(expectError(createHistory(0)).code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+    expect(expectError(createHistory(-1)).code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+    expect(expectError(createHistory(1.5)).code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+    expect(expectError(createHistory(Number.POSITIVE_INFINITY)).code).toBe(
+      DOMAIN_ERROR_CODES.INVALID_COMMAND,
+    );
+  });
+
+  it('executeCommand adds inverse to past and clears future', () => {
+    const document = createEmptyDocument();
+    const history = expectOk(createHistory());
+    const command: Command = {
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'p1', x: 1, y: 2, z: 3 },
+    };
+
+    const executed = expectOk(executeCommand(document, history, command));
+
+    expect(executed.document.points).toEqual([{ id: 'p1', x: 1, y: 2, z: 3 }]);
+    expect(executed.history.past).toEqual([{ type: COMMAND_TYPES.DELETE_POINT, pointId: 'p1' }]);
+    expect(executed.history.future).toEqual([]);
+    expect(executed.history.limit).toBe(100);
+    expect(document.points).toEqual([]);
+    expect(history.past).toEqual([]);
+  });
+
+  it('executeCommand clears redo future after a new command', () => {
+    const doc0 = createEmptyDocument();
+    const h0 = expectOk(createHistory());
+    const c1: Command = { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'p1', x: 0, y: 0, z: 0 } };
+    const c2: Command = { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'p2', x: 1, y: 0, z: 0 } };
+
+    const s1 = expectOk(executeCommand(doc0, h0, c1));
+    const undone = expectOk(undo(s1.document, s1.history));
+    expect(undone.history.future).toHaveLength(1);
+
+    const branched = expectOk(executeCommand(undone.document, undone.history, c2));
+    expect(branched.history.future).toEqual([]);
+    expect(branched.history.past).toHaveLength(1);
+    expect(branched.document.points.map((p) => p.id)).toEqual(['p2']);
+  });
+
+  it('undo and redo move commands linearly and restore document', () => {
+    const doc0 = createEmptyDocument();
+    const h0 = expectOk(createHistory());
+    const c1: Command = { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'p1', x: 0, y: 0, z: 0 } };
+    const c2: Command = { type: COMMAND_TYPES.MOVE_POINT, pointId: 'p1', to: { x: 5, y: 0, z: 0 } };
+
+    const s1 = expectOk(executeCommand(doc0, h0, c1));
+    const s2 = expectOk(executeCommand(s1.document, s1.history, c2));
+
+    const undone1 = expectOk(undo(s2.document, s2.history));
+    expect(undone1.document.points).toEqual([{ id: 'p1', x: 0, y: 0, z: 0 }]);
+    expect(undone1.history.past).toHaveLength(1);
+    expect(undone1.history.future).toHaveLength(1);
+
+    const undone2 = expectOk(undo(undone1.document, undone1.history));
+    expect(undone2.document).toEqual(doc0);
+    expect(undone2.history.past).toHaveLength(0);
+    expect(undone2.history.future).toHaveLength(2);
+
+    const redone1 = expectOk(redo(undone2.document, undone2.history));
+    expect(redone1.document.points).toEqual([{ id: 'p1', x: 0, y: 0, z: 0 }]);
+
+    const redone2 = expectOk(redo(redone1.document, redone1.history));
+    expect(redone2.document).toEqual(s2.document);
+    expect(redone2.history.future).toHaveLength(0);
+    expect(redone2.history.past).toHaveLength(2);
+  });
+
+  it('discards oldest undo when limit is exceeded and keeps most recent', () => {
+    const h0 = expectOk(createHistory(2));
+    let state = { document: createEmptyDocument(), history: h0 };
+
+    state = expectOk(
+      executeCommand(state.document, state.history, {
+        type: COMMAND_TYPES.CREATE_POINT,
+        point: { id: 'p1', x: 0, y: 0, z: 0 },
+      }),
+    );
+    state = expectOk(
+      executeCommand(state.document, state.history, {
+        type: COMMAND_TYPES.CREATE_POINT,
+        point: { id: 'p2', x: 1, y: 0, z: 0 },
+      }),
+    );
+    state = expectOk(
+      executeCommand(state.document, state.history, {
+        type: COMMAND_TYPES.CREATE_POINT,
+        point: { id: 'p3', x: 2, y: 0, z: 0 },
+      }),
+    );
+
+    expect(state.history.past).toHaveLength(2);
+    expect(state.document.points.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+
+    const undo1 = expectOk(undo(state.document, state.history));
+    expect(undo1.document.points.map((p) => p.id)).toEqual(['p1', 'p2']);
+    const undo2 = expectOk(undo(undo1.document, undo1.history));
+    expect(undo2.document.points.map((p) => p.id)).toEqual(['p1']);
+
+    const undo3 = undo(undo2.document, undo2.history);
+    expect(expectError(undo3).code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+    // p1 creation was discarded from undo history when limit exceeded
+    expect(undo2.document.points.map((p) => p.id)).toEqual(['p1']);
+  });
+
+  it('returns typed error when undo/redo unavailable', () => {
+    const document = createEmptyDocument();
+    const history = expectOk(createHistory());
+
+    expect(expectError(undo(document, history)).code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+    expect(expectError(redo(document, history)).code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+  });
+
+  it('undo/redo works for merge move-point and restores original order', () => {
+    const original = docWith([
+      { id: 'source', x: 0, y: 0, z: 0 },
+      { id: 'target', x: 1, y: 2, z: 3 },
+      { id: 'other', x: 9, y: 9, z: 9 },
+    ]);
+    const history = expectOk(createHistory());
+
+    const moved = expectOk(
+      executeCommand(original, history, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 1, y: 2, z: 3 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+
+    expect(moved.document.points).toEqual([
+      { id: 'target', x: 1, y: 2, z: 3 },
+      { id: 'other', x: 9, y: 9, z: 9 },
+    ]);
+
+    const undone = expectOk(undo(moved.document, moved.history));
+    expect(undone.document).toEqual(original);
+
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(moved.document);
+    expect(redone.history.past).toHaveLength(1);
+    expect(redone.history.future).toHaveLength(0);
+  });
+});
