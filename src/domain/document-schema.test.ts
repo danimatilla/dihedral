@@ -64,9 +64,7 @@ describe('parseDocument / serializeDocument', () => {
   });
 
   it('rejects unknown schema version', () => {
-    const error = expectError(
-      parseDocument({ schemaVersion: 2, points: [] }),
-    );
+    const error = expectError(parseDocument({ schemaVersion: 2, points: [] }));
     expect(error.code).toBe('INVALID_DOCUMENT');
   });
 

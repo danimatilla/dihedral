@@ -51,9 +51,7 @@ export type DomainError = {
   message: string;
 };
 
-export type DomainResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: DomainError };
+export type DomainResult<T> = { ok: true; value: T } | { ok: false; error: DomainError };
 
 export type CommandExecution = {
   document: Document;
@@ -113,12 +111,7 @@ function findPointIndex(document: Document, pointId: EntityId): number {
 }
 
 function isValidIndex(index: unknown, length: number): index is number {
-  return (
-    typeof index === 'number' &&
-    Number.isInteger(index) &&
-    index >= 0 &&
-    index <= length
-  );
+  return typeof index === 'number' && Number.isInteger(index) && index >= 0 && index <= length;
 }
 
 type CreatePointPlan = {
@@ -200,7 +193,10 @@ type MovePointPlan = {
   target: PointEntity | null;
 };
 
-function validateMovePoint(document: Document, command: MovePointCommand): DomainResult<MovePointPlan> {
+function validateMovePoint(
+  document: Document,
+  command: MovePointCommand,
+): DomainResult<MovePointPlan> {
   if (!isValidId(command.pointId)) {
     return err('INVALID_COMMAND', 'Point id must be a non-empty string');
   }
@@ -349,7 +345,9 @@ function cloneCommand(command: Command): Command {
 }
 
 function isValidLimit(limit: unknown): limit is number {
-  return typeof limit === 'number' && Number.isInteger(limit) && limit > 0 && Number.isFinite(limit);
+  return (
+    typeof limit === 'number' && Number.isInteger(limit) && limit > 0 && Number.isFinite(limit)
+  );
 }
 
 export function createHistory(limit: number = DEFAULT_HISTORY_LIMIT): DomainResult<History> {
