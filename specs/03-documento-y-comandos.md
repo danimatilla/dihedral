@@ -1,6 +1,6 @@
 # SPEC 03 — Fase 2: documento y comandos (dominio)
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** SPEC 02
 > **Date:** 2026-12-21
 > **Objective:** Definir un documento `.dihedral` v1 validado con Zod y un sistema de comandos puros con historial undo/redo para crear, mover y borrar puntos.
