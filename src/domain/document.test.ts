@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   applyCommand,
   createEmptyDocument,
+  createHistory,
+  executeCommand,
+  redo,
+  undo,
   type Command,
   type Document,
   type DomainError,
@@ -320,5 +324,159 @@ describe('reversibility', () => {
     const restored = expectOk(applyCommand(applied.document, applied.inverse));
 
     expect(restored.document).toEqual(original);
+  });
+});
+
+describe('history', () => {
+  it('uses default limit 100', () => {
+    const history = expectOk(createHistory());
+    expect(history).toEqual({ past: [], future: [], limit: 100 });
+  });
+
+  it('accepts configurable limit', () => {
+    const history = expectOk(createHistory(5));
+    expect(history.limit).toBe(5);
+  });
+
+  it('rejects invalid history limits', () => {
+    expect(expectError(createHistory(0)).code).toBe('INVALID_COMMAND');
+    expect(expectError(createHistory(-1)).code).toBe('INVALID_COMMAND');
+    expect(expectError(createHistory(1.5)).code).toBe('INVALID_COMMAND');
+    expect(expectError(createHistory(Number.POSITIVE_INFINITY)).code).toBe('INVALID_COMMAND');
+  });
+
+  it('executeCommand adds inverse to past and clears future', () => {
+    const document = createEmptyDocument();
+    const history = expectOk(createHistory());
+    const command: Command = { type: 'create-point', point: { id: 'p1', x: 1, y: 2, z: 3 } };
+
+    const executed = expectOk(executeCommand(document, history, command));
+
+    expect(executed.document.points).toEqual([{ id: 'p1', x: 1, y: 2, z: 3 }]);
+    expect(executed.history.past).toEqual([{ type: 'delete-point', pointId: 'p1' }]);
+    expect(executed.history.future).toEqual([]);
+    expect(executed.history.limit).toBe(100);
+    expect(document.points).toEqual([]);
+    expect(history.past).toEqual([]);
+  });
+
+  it('executeCommand clears redo future after a new command', () => {
+    const doc0 = createEmptyDocument();
+    const h0 = expectOk(createHistory());
+    const c1: Command = { type: 'create-point', point: { id: 'p1', x: 0, y: 0, z: 0 } };
+    const c2: Command = { type: 'create-point', point: { id: 'p2', x: 1, y: 0, z: 0 } };
+
+    const s1 = expectOk(executeCommand(doc0, h0, c1));
+    const undone = expectOk(undo(s1.document, s1.history));
+    expect(undone.history.future).toHaveLength(1);
+
+    const branched = expectOk(executeCommand(undone.document, undone.history, c2));
+    expect(branched.history.future).toEqual([]);
+    expect(branched.history.past).toHaveLength(1);
+    expect(branched.document.points.map((p) => p.id)).toEqual(['p2']);
+  });
+
+  it('undo and redo move commands linearly and restore document', () => {
+    const doc0 = createEmptyDocument();
+    const h0 = expectOk(createHistory());
+    const c1: Command = { type: 'create-point', point: { id: 'p1', x: 0, y: 0, z: 0 } };
+    const c2: Command = { type: 'move-point', pointId: 'p1', to: { x: 5, y: 0, z: 0 } };
+
+    const s1 = expectOk(executeCommand(doc0, h0, c1));
+    const s2 = expectOk(executeCommand(s1.document, s1.history, c2));
+
+    const undone1 = expectOk(undo(s2.document, s2.history));
+    expect(undone1.document.points).toEqual([{ id: 'p1', x: 0, y: 0, z: 0 }]);
+    expect(undone1.history.past).toHaveLength(1);
+    expect(undone1.history.future).toHaveLength(1);
+
+    const undone2 = expectOk(undo(undone1.document, undone1.history));
+    expect(undone2.document).toEqual(doc0);
+    expect(undone2.history.past).toHaveLength(0);
+    expect(undone2.history.future).toHaveLength(2);
+
+    const redone1 = expectOk(redo(undone2.document, undone2.history));
+    expect(redone1.document.points).toEqual([{ id: 'p1', x: 0, y: 0, z: 0 }]);
+
+    const redone2 = expectOk(redo(redone1.document, redone1.history));
+    expect(redone2.document).toEqual(s2.document);
+    expect(redone2.history.future).toHaveLength(0);
+    expect(redone2.history.past).toHaveLength(2);
+  });
+
+  it('discards oldest undo when limit is exceeded and keeps most recent', () => {
+    const h0 = expectOk(createHistory(2));
+    let state = { document: createEmptyDocument(), history: h0 };
+
+    state = expectOk(
+      executeCommand(state.document, state.history, {
+        type: 'create-point',
+        point: { id: 'p1', x: 0, y: 0, z: 0 },
+      }),
+    );
+    state = expectOk(
+      executeCommand(state.document, state.history, {
+        type: 'create-point',
+        point: { id: 'p2', x: 1, y: 0, z: 0 },
+      }),
+    );
+    state = expectOk(
+      executeCommand(state.document, state.history, {
+        type: 'create-point',
+        point: { id: 'p3', x: 2, y: 0, z: 0 },
+      }),
+    );
+
+    expect(state.history.past).toHaveLength(2);
+    expect(state.document.points.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+
+    const undo1 = expectOk(undo(state.document, state.history));
+    expect(undo1.document.points.map((p) => p.id)).toEqual(['p1', 'p2']);
+    const undo2 = expectOk(undo(undo1.document, undo1.history));
+    expect(undo2.document.points.map((p) => p.id)).toEqual(['p1']);
+
+    const undo3 = undo(undo2.document, undo2.history);
+    expect(expectError(undo3).code).toBe('INVALID_COMMAND');
+    // p1 creation was discarded from undo history when limit exceeded
+    expect(undo2.document.points.map((p) => p.id)).toEqual(['p1']);
+  });
+
+  it('returns typed error when undo/redo unavailable', () => {
+    const document = createEmptyDocument();
+    const history = expectOk(createHistory());
+
+    expect(expectError(undo(document, history)).code).toBe('INVALID_COMMAND');
+    expect(expectError(redo(document, history)).code).toBe('INVALID_COMMAND');
+  });
+
+  it('undo/redo works for merge move-point and restores original order', () => {
+    const original = docWith([
+      { id: 'source', x: 0, y: 0, z: 0 },
+      { id: 'target', x: 1, y: 2, z: 3 },
+      { id: 'other', x: 9, y: 9, z: 9 },
+    ]);
+    const history = expectOk(createHistory());
+
+    const moved = expectOk(
+      executeCommand(original, history, {
+        type: 'move-point',
+        pointId: 'source',
+        to: { x: 1, y: 2, z: 3 },
+        collision: 'merge',
+      }),
+    );
+
+    expect(moved.document.points).toEqual([
+      { id: 'target', x: 1, y: 2, z: 3 },
+      { id: 'other', x: 9, y: 9, z: 9 },
+    ]);
+
+    const undone = expectOk(undo(moved.document, moved.history));
+    expect(undone.document).toEqual(original);
+
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(moved.document);
+    expect(redone.history.past).toHaveLength(1);
+    expect(redone.history.future).toHaveLength(0);
   });
 });

@@ -1,4 +1,4 @@
-import type { Point3 } from './point';
+﻿import type { Point3 } from './point';
 
 export const SCHEMA_VERSION = 1 as const;
 export const DEFAULT_HISTORY_LIMIT = 100;
@@ -318,4 +318,124 @@ export function applyCommand(document: Document, command: Command): DomainResult
       return err('INVALID_COMMAND', `Unsupported command: ${String(_exhaustive)}`);
     }
   }
+}
+
+function cloneCommand(command: Command): Command {
+  switch (command.type) {
+    case 'create-point':
+      return command.index === undefined
+        ? { type: 'create-point', point: clonePoint(command.point) }
+        : { type: 'create-point', point: clonePoint(command.point), index: command.index };
+    case 'delete-point':
+      return { type: 'delete-point', pointId: command.pointId };
+    case 'move-point':
+      return command.collision === undefined
+        ? {
+            type: 'move-point',
+            pointId: command.pointId,
+            to: { x: command.to.x, y: command.to.y, z: command.to.z },
+          }
+        : {
+            type: 'move-point',
+            pointId: command.pointId,
+            to: { x: command.to.x, y: command.to.y, z: command.to.z },
+            collision: command.collision,
+          };
+    default: {
+      const _exhaustive: never = command;
+      return _exhaustive;
+    }
+  }
+}
+
+function isValidLimit(limit: unknown): limit is number {
+  return typeof limit === 'number' && Number.isInteger(limit) && limit > 0 && Number.isFinite(limit);
+}
+
+export function createHistory(limit: number = DEFAULT_HISTORY_LIMIT): DomainResult<History> {
+  if (!isValidLimit(limit)) {
+    return err('INVALID_COMMAND', `Invalid history limit: ${String(limit)}`);
+  }
+  return ok({ past: [], future: [], limit });
+}
+
+export type HistoryState = {
+  document: Document;
+  history: History;
+};
+
+export function executeCommand(
+  document: Document,
+  history: History,
+  command: Command,
+): DomainResult<HistoryState> {
+  if (!isValidLimit(history.limit)) {
+    return err('INVALID_COMMAND', `Invalid history limit: ${String(history.limit)}`);
+  }
+
+  const applied = applyCommand(document, command);
+  if (!applied.ok) {
+    return applied;
+  }
+
+  const nextPast = [...history.past.map(cloneCommand), cloneCommand(applied.value.inverse)];
+  const trimmedPast =
+    nextPast.length > history.limit ? nextPast.slice(nextPast.length - history.limit) : nextPast;
+
+  return ok({
+    document: applied.value.document,
+    history: {
+      past: trimmedPast,
+      future: [],
+      limit: history.limit,
+    },
+  });
+}
+
+export function undo(document: Document, history: History): DomainResult<HistoryState> {
+  if (!isValidLimit(history.limit)) {
+    return err('INVALID_COMMAND', `Invalid history limit: ${String(history.limit)}`);
+  }
+  const previous = history.past[history.past.length - 1];
+  if (!previous) {
+    return err('INVALID_COMMAND', 'Nothing to undo');
+  }
+
+  const applied = applyCommand(document, previous);
+  if (!applied.ok) {
+    return applied;
+  }
+
+  return ok({
+    document: applied.value.document,
+    history: {
+      past: history.past.slice(0, -1).map(cloneCommand),
+      future: [...history.future.map(cloneCommand), cloneCommand(applied.value.inverse)],
+      limit: history.limit,
+    },
+  });
+}
+
+export function redo(document: Document, history: History): DomainResult<HistoryState> {
+  if (!isValidLimit(history.limit)) {
+    return err('INVALID_COMMAND', `Invalid history limit: ${String(history.limit)}`);
+  }
+  const next = history.future[history.future.length - 1];
+  if (!next) {
+    return err('INVALID_COMMAND', 'Nothing to redo');
+  }
+
+  const applied = applyCommand(document, next);
+  if (!applied.ok) {
+    return applied;
+  }
+
+  return ok({
+    document: applied.value.document,
+    history: {
+      past: [...history.past.map(cloneCommand), cloneCommand(applied.value.inverse)],
+      future: history.future.slice(0, -1).map(cloneCommand),
+      limit: history.limit,
+    },
+  });
 }
