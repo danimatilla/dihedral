@@ -90,7 +90,7 @@ docs(workflow): define branch and pr conventions
 Reglas:
 
 - Nunca hacer rebase sobre `main`, `develop` o `release/*`.
-- Borrar la rama remota después del merge.
+- La rama remota se borra automáticamente al mergear el PR (`.github/workflows/delete-merged-branch.yml`). `main` y `develop` nunca se borran porque están protegidas.
 - El mensaje de squash usa el título del PR.
 
 ## Confirmaciones
@@ -116,6 +116,17 @@ Los PRs se etiquetan automáticamente con `.github/workflows/labels.yml` al abri
 - **Área** (`area:*`): se deduce de las rutas modificadas según `.github/labeler.yml`: `domain`, `editor`, `preview3d`, `files`, `platform`, `ui`, `docs`, `deps`, `ci`, `tauri`. Con `sync-labels: true` se retiran las áreas que dejan de estar en el diff.
 
 Los labels deben existir en GitHub antes de que el workflow pueda aplicarlos. El workflow solo actúa en PRs del propio repositorio; en forks se omite porque el `GITHUB_TOKEN` no tiene permisos de escritura.
+
+## Borrado de ramas mergeadas
+
+`.github/workflows/delete-merged-branch.yml` borra la rama head de un PR cuando se mergea.
+
+- Se activa con `pull_request: closed` cuando `merged == true`.
+- Usa `contents: write` y la API de Git refs con `GITHUB_TOKEN`.
+- Solo actúa en PRs del propio repositorio; los forks se omiten porque el `GITHUB_TOKEN` no tiene permisos sobre sus ramas.
+- Omite ramas protegidas (`main`, `develop`) y ramas ya borradas, para no afectar a los back-merges ni fallar si el borrado se hizo desde la CLI.
+- El back-merge tras una release o un hotfix sigue siendo `main` → `develop`, así que las ramas `release/*` y `hotfix/*` pueden borrarse al mergear el PR hacia `main`.
+- La limpieza de la rama local sigue siendo manual: `git fetch --prune` y `git branch -D <rama>` tras un squash merge, solo con confirmación y habiendo verificado que el PR está `MERGED`.
 
 ## Protección de ramas (GitHub)
 
@@ -189,7 +200,7 @@ git push origin v0.1.0
 ```
 
 6. Abrir PR de back-merge `main` → `develop` con merge commit.
-7. Borrar la rama `release/0.1.0`.
+7. La rama remota `release/0.1.0` se borra automáticamente al mergear el PR; limpiar la copia local si existe.
 
 ## Flujo de hotfix
 
@@ -197,7 +208,7 @@ git push origin v0.1.0
 2. Aplicar la corrección y abrir PR → `main`.
 3. Hacer merge commit y crear tag `v0.1.1`.
 4. Hacer back-merge `main` → `develop`.
-5. Borrar la rama `hotfix/0.1.1`.
+5. La rama remota `hotfix/0.1.1` se borra automáticamente al mergear el PR; limpiar la copia local si existe.
 
 ## Arranque (Fase 0)
 
