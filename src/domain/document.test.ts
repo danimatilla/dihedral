@@ -42,6 +42,8 @@ describe('domain constants', () => {
       CREATE_POINT: 'create-point',
       MOVE_POINT: 'move-point',
       DELETE_POINT: 'delete-point',
+      SET_DEPENDENCIES: 'set-dependencies',
+      BATCH: 'batch',
     });
   });
 
@@ -60,6 +62,9 @@ describe('domain constants', () => {
       ENTITY_NOT_FOUND: 'ENTITY_NOT_FOUND',
       NO_OP_COMMAND: 'NO_OP_COMMAND',
       AMBIGUOUS_MERGE: 'AMBIGUOUS_MERGE',
+      DEPENDENCY_CYCLE: 'DEPENDENCY_CYCLE',
+      HAS_DEPENDENTS: 'HAS_DEPENDENTS',
+      PROPAGATION_REQUIRED: 'PROPAGATION_REQUIRED',
     });
   });
 });
@@ -529,5 +534,323 @@ describe('history', () => {
     expect(redone.document).toEqual(moved.document);
     expect(redone.history.past).toHaveLength(1);
     expect(redone.history.future).toHaveLength(0);
+  });
+});
+
+describe('set-dependencies', () => {
+  it('adds a dependency block and its inverse removes it', () => {
+    const original = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 0, z: 0 },
+    ]);
+
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a'],
+      }),
+    );
+
+    expect(applied.document.dependencies).toEqual([{ entityId: 'b', dependsOn: 'a' }]);
+    expect(applied.inverse).toEqual({
+      type: COMMAND_TYPES.SET_DEPENDENCIES,
+      entityId: 'b',
+      dependsOn: [],
+    });
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+    expect(original.dependencies).toEqual([]);
+  });
+
+  it('replaces an existing block in place and restores exact edge order on undo', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 1, y: 0, z: 0 },
+        { id: 'c', x: 2, y: 0, z: 0 },
+      ]),
+      dependencies: [
+        { entityId: 'b', dependsOn: 'a' },
+        { entityId: 'c', dependsOn: 'b' },
+      ],
+    };
+
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'c',
+        dependsOn: ['a', 'b'],
+      }),
+    );
+
+    expect(applied.document.dependencies).toEqual([
+      { entityId: 'b', dependsOn: 'a' },
+      { entityId: 'c', dependsOn: 'a' },
+      { entityId: 'c', dependsOn: 'b' },
+    ]);
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+  });
+
+  it('inserts a block at the requested index and restores the previous index', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 1, y: 0, z: 0 },
+        { id: 'c', x: 2, y: 0, z: 0 },
+      ]),
+      dependencies: [{ entityId: 'c', dependsOn: 'a' }],
+    };
+
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a'],
+        index: 0,
+      }),
+    );
+
+    expect(applied.document.dependencies).toEqual([
+      { entityId: 'b', dependsOn: 'a' },
+      { entityId: 'c', dependsOn: 'a' },
+    ]);
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+  });
+
+  it('returns NO_OP_COMMAND when dependency list is identical in content and order', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 1, y: 0, z: 0 },
+      ]),
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+
+    const error = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a'],
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.NO_OP_COMMAND);
+  });
+
+  it('rejects duplicate dependency ids with INVALID_COMMAND', () => {
+    const original = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 0, z: 0 },
+    ]);
+
+    const error = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a', 'a'],
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+    expect(original.dependencies).toEqual([]);
+  });
+
+  it('rejects nonexistent endpoints with ENTITY_NOT_FOUND', () => {
+    const original = docWith([{ id: 'a', x: 0, y: 0, z: 0 }]);
+
+    expect(
+      expectError(
+        applyCommand(original, {
+          type: COMMAND_TYPES.SET_DEPENDENCIES,
+          entityId: 'ghost',
+          dependsOn: ['a'],
+        }),
+      ).code,
+    ).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+
+    expect(
+      expectError(
+        applyCommand(original, {
+          type: COMMAND_TYPES.SET_DEPENDENCIES,
+          entityId: 'a',
+          dependsOn: ['ghost'],
+        }),
+      ).code,
+    ).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+  });
+
+  it('rejects self-dependencies and indirect cycles with DEPENDENCY_CYCLE and relatedIds', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 1, y: 0, z: 0 },
+        { id: 'c', x: 2, y: 0, z: 0 },
+      ]),
+      dependencies: [
+        { entityId: 'b', dependsOn: 'a' },
+        { entityId: 'c', dependsOn: 'b' },
+      ],
+    };
+
+    const selfError = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'a',
+        dependsOn: ['a'],
+      }),
+    );
+    expect(selfError.code).toBe(DOMAIN_ERROR_CODES.DEPENDENCY_CYCLE);
+    expect(selfError.relatedIds).toEqual(['a']);
+
+    const indirectError = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'a',
+        dependsOn: ['c'],
+      }),
+    );
+    expect(indirectError.code).toBe(DOMAIN_ERROR_CODES.DEPENDENCY_CYCLE);
+    expect(indirectError.relatedIds).toEqual(['a', 'c', 'b']);
+  });
+
+  it('rejects an out-of-range index with INVALID_COMMAND', () => {
+    const original = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 0, z: 0 },
+    ]);
+
+    const tooLarge = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a'],
+        index: 2,
+      }),
+    );
+    expect(tooLarge.code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+
+    const negative = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a'],
+        index: -1,
+      }),
+    );
+    expect(negative.code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+  });
+
+  it('undo and redo set-dependencies as a single history entry', () => {
+    const original = docWith([
+      { id: 'a', x: 0, y: 0, z: 0 },
+      { id: 'b', x: 1, y: 0, z: 0 },
+    ]);
+    const history = expectOk(createHistory());
+
+    const executed = expectOk(
+      executeCommand(original, history, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a'],
+      }),
+    );
+    expect(executed.document.dependencies).toEqual([{ entityId: 'b', dependsOn: 'a' }]);
+    expect(executed.history.past).toHaveLength(1);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(executed.document);
+  });
+});
+
+describe('batch', () => {
+  it('rejects empty batches and nested batches with INVALID_COMMAND', () => {
+    const empty = expectError(
+      applyCommand(createEmptyDocument(), { type: COMMAND_TYPES.BATCH, commands: [] }),
+    );
+    expect(empty.code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+
+    const nestedCommand = {
+      type: COMMAND_TYPES.BATCH,
+      commands: [{ type: COMMAND_TYPES.BATCH, commands: [] }],
+    } as unknown as Command;
+    const nested = expectError(applyCommand(createEmptyDocument(), nestedCommand));
+    expect(nested.code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+  });
+
+  it('applies subcommands in order and returns a flat inverse in reverse order', () => {
+    const original = createEmptyDocument();
+    const command: Command = {
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'a', x: 0, y: 0, z: 0 } },
+        { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'b', x: 1, y: 0, z: 0 } },
+        {
+          type: COMMAND_TYPES.SET_DEPENDENCIES,
+          entityId: 'b',
+          dependsOn: ['a'],
+        },
+      ],
+    };
+
+    const applied = expectOk(applyCommand(original, command));
+    expect(applied.document.points.map((point) => point.id)).toEqual(['a', 'b']);
+    expect(applied.document.dependencies).toEqual([{ entityId: 'b', dependsOn: 'a' }]);
+    expect(applied.inverse).toEqual({
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        {
+          type: COMMAND_TYPES.SET_DEPENDENCIES,
+          entityId: 'b',
+          dependsOn: [],
+        },
+        { type: COMMAND_TYPES.DELETE_POINT, pointId: 'b' },
+        { type: COMMAND_TYPES.DELETE_POINT, pointId: 'a' },
+      ],
+    });
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+    expect(original.points).toEqual([]);
+    expect(original.dependencies).toEqual([]);
+  });
+
+  it('fails atomically without changing document or history when a subcommand fails', () => {
+    const original = createEmptyDocument();
+    const history = expectOk(createHistory());
+    const command: Command = {
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'a', x: 0, y: 0, z: 0 } },
+        { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'a', x: 1, y: 0, z: 0 } },
+      ],
+    };
+
+    const error = expectError(executeCommand(original, history, command));
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.DUPLICATE_ID);
+    expect(original).toEqual(createEmptyDocument());
+    expect(history).toEqual({ past: [], future: [], limit: 100 });
+  });
+
+  it('counts as a single history entry and undoes/redoes completely', () => {
+    const original = createEmptyDocument();
+    const history = expectOk(createHistory());
+    const command: Command = {
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'a', x: 0, y: 0, z: 0 } },
+        { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'b', x: 1, y: 0, z: 0 } },
+      ],
+    };
+
+    const executed = expectOk(executeCommand(original, history, command));
+    expect(executed.history.past).toHaveLength(1);
+    expect(executed.document.points.map((point) => point.id)).toEqual(['a', 'b']);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    expect(undone.history.future).toHaveLength(1);
+
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(executed.document);
+    expect(redone.history.future).toEqual([]);
   });
 });

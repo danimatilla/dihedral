@@ -1,4 +1,4 @@
-﻿import type { DependencyEdge } from './dependencies';
+﻿import { buildDependencyGraph, findDependencyCycle, type DependencyEdge } from './dependencies';
 import type { Point3 } from './point';
 
 export const SCHEMA_VERSION = 2 as const;
@@ -27,6 +27,8 @@ export const COMMAND_TYPES = {
   CREATE_POINT: 'create-point',
   MOVE_POINT: 'move-point',
   DELETE_POINT: 'delete-point',
+  SET_DEPENDENCIES: 'set-dependencies',
+  BATCH: 'batch',
 } as const;
 
 export type CommandType = (typeof COMMAND_TYPES)[keyof typeof COMMAND_TYPES];
@@ -45,6 +47,9 @@ export const DOMAIN_ERROR_CODES = {
   ENTITY_NOT_FOUND: 'ENTITY_NOT_FOUND',
   NO_OP_COMMAND: 'NO_OP_COMMAND',
   AMBIGUOUS_MERGE: 'AMBIGUOUS_MERGE',
+  DEPENDENCY_CYCLE: 'DEPENDENCY_CYCLE',
+  HAS_DEPENDENTS: 'HAS_DEPENDENTS',
+  PROPAGATION_REQUIRED: 'PROPAGATION_REQUIRED',
 } as const;
 
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[keyof typeof DOMAIN_ERROR_CODES];
@@ -67,11 +72,27 @@ export type DeletePointCommand = {
   pointId: EntityId;
 };
 
-export type Command = CreatePointCommand | MovePointCommand | DeletePointCommand;
+export type SetDependenciesCommand = {
+  type: typeof COMMAND_TYPES.SET_DEPENDENCIES;
+  entityId: EntityId;
+  dependsOn: EntityId[];
+  index?: number;
+};
+
+export type PrimitiveCommand =
+  CreatePointCommand | MovePointCommand | DeletePointCommand | SetDependenciesCommand;
+
+export type BatchCommand = {
+  type: typeof COMMAND_TYPES.BATCH;
+  commands: PrimitiveCommand[];
+};
+
+export type Command = PrimitiveCommand | BatchCommand;
 
 export type DomainError = {
   code: DomainErrorCode;
   message: string;
+  relatedIds?: EntityId[];
 };
 
 export type DomainResult<T> = { ok: true; value: T } | { ok: false; error: DomainError };
@@ -99,8 +120,8 @@ function ok<T>(value: T): DomainResult<T> {
   return { ok: true, value };
 }
 
-function err<T>(code: DomainErrorCode, message: string): DomainResult<T> {
-  return { ok: false, error: { code, message } };
+function err<T>(code: DomainErrorCode, message: string, relatedIds?: EntityId[]): DomainResult<T> {
+  return { ok: false, error: relatedIds ? { code, message, relatedIds } : { code, message } };
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -328,6 +349,149 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
   };
 }
 
+type SetDependenciesPlan = {
+  dependencies: DependencyEdge[];
+  inverse: SetDependenciesCommand;
+};
+
+function sameDependencyList(a: readonly DependencyEdge[], b: readonly DependencyEdge[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((edge, position) => {
+      const other = b[position];
+      return edge.entityId === other?.entityId && edge.dependsOn === other?.dependsOn;
+    })
+  );
+}
+
+function validateSetDependencies(
+  document: Document,
+  command: SetDependenciesCommand,
+): DomainResult<SetDependenciesPlan> {
+  if (!isValidId(command.entityId) || !Array.isArray(command.dependsOn)) {
+    return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Invalid set-dependencies command');
+  }
+  if (findPointIndex(document, command.entityId) === -1) {
+    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${command.entityId}`);
+  }
+
+  const dependsOn: EntityId[] = [];
+  const seen = new Set<EntityId>();
+  for (const id of command.dependsOn) {
+    if (!isValidId(id)) {
+      return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Dependency id must be a non-empty string');
+    }
+    if (seen.has(id)) {
+      return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, `Duplicate dependency: ${id}`);
+    }
+    seen.add(id);
+    if (findPointIndex(document, id) === -1) {
+      return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${id}`);
+    }
+    dependsOn.push(id);
+  }
+
+  const firstExistingIndex = document.dependencies.findIndex(
+    (edge) => edge.entityId === command.entityId,
+  );
+  const remaining = document.dependencies.filter((edge) => edge.entityId !== command.entityId);
+  const originalBlockIndex =
+    firstExistingIndex === -1
+      ? undefined
+      : document.dependencies
+          .slice(0, firstExistingIndex)
+          .filter((edge) => edge.entityId !== command.entityId).length;
+
+  const index = command.index ?? remaining.length;
+  if (!isValidIndex(index, remaining.length)) {
+    return err(
+      DOMAIN_ERROR_CODES.INVALID_COMMAND,
+      `Invalid insert index: ${String(command.index)}`,
+    );
+  }
+
+  const newBlock = dependsOn.map((id) => ({ entityId: command.entityId, dependsOn: id }));
+  const dependencies = [...remaining.slice(0, index), ...newBlock, ...remaining.slice(index)];
+  const cycle = findDependencyCycle(buildDependencyGraph(dependencies));
+  if (cycle) {
+    return err(
+      DOMAIN_ERROR_CODES.DEPENDENCY_CYCLE,
+      `Dependency cycle: ${cycle.join(' -> ')}`,
+      cycle,
+    );
+  }
+
+  if (sameDependencyList(document.dependencies, dependencies)) {
+    return err(
+      DOMAIN_ERROR_CODES.NO_OP_COMMAND,
+      `Dependencies are already set for entity: ${command.entityId}`,
+    );
+  }
+
+  const previousBlock = document.dependencies
+    .filter((edge) => edge.entityId === command.entityId)
+    .map((edge) => edge.dependsOn);
+  const inverse: SetDependenciesCommand =
+    originalBlockIndex === undefined
+      ? { type: COMMAND_TYPES.SET_DEPENDENCIES, entityId: command.entityId, dependsOn: [] }
+      : {
+          type: COMMAND_TYPES.SET_DEPENDENCIES,
+          entityId: command.entityId,
+          dependsOn: previousBlock,
+          index: originalBlockIndex,
+        };
+
+  return ok({ dependencies, inverse });
+}
+
+function applySetDependencies(document: Document, plan: SetDependenciesPlan): CommandExecution {
+  return {
+    document: {
+      schemaVersion: document.schemaVersion,
+      points: document.points.map(clonePoint),
+      dependencies: plan.dependencies,
+    },
+    inverse: plan.inverse,
+  };
+}
+
+function flattenCommands(commands: readonly Command[]): PrimitiveCommand[] {
+  const flat: PrimitiveCommand[] = [];
+  for (const command of commands) {
+    if (command.type === COMMAND_TYPES.BATCH) {
+      flat.push(...flattenCommands(command.commands));
+    } else {
+      flat.push(command);
+    }
+  }
+  return flat;
+}
+
+function applyBatch(
+  document: Document,
+  commands: readonly PrimitiveCommand[],
+): DomainResult<CommandExecution> {
+  let current = document;
+  const inverses: Command[] = [];
+
+  for (const subcommand of commands) {
+    const applied = applyCommand(current, subcommand);
+    if (!applied.ok) {
+      return applied;
+    }
+    current = applied.value.document;
+    inverses.push(applied.value.inverse);
+  }
+
+  return ok({
+    document: current,
+    inverse: {
+      type: COMMAND_TYPES.BATCH,
+      commands: flattenCommands(inverses.reverse()),
+    },
+  });
+}
+
 export function applyCommand(document: Document, command: Command): DomainResult<CommandExecution> {
   // Defensive copy boundary: callers get new objects; we also avoid trusting input aliases.
   const base: Document = cloneDocument(document);
@@ -354,6 +518,25 @@ export function applyCommand(document: Document, command: Command): DomainResult
       }
       return ok(applyMovePoint(base, validated.value));
     }
+    case COMMAND_TYPES.SET_DEPENDENCIES: {
+      const validated = validateSetDependencies(base, command);
+      if (!validated.ok) {
+        return validated;
+      }
+      return ok(applySetDependencies(base, validated.value));
+    }
+    case COMMAND_TYPES.BATCH: {
+      if (!Array.isArray(command.commands) || command.commands.length === 0) {
+        return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Batch must contain at least one command');
+      }
+      const hasNestedBatch = (command.commands as readonly Command[]).some(
+        (sub) => sub?.type === COMMAND_TYPES.BATCH,
+      );
+      if (hasNestedBatch) {
+        return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Nested batches are not allowed');
+      }
+      return applyBatch(base, command.commands.map(clonePrimitiveCommand));
+    }
     default: {
       const _exhaustive: never = command;
       return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, `Unsupported command: ${String(_exhaustive)}`);
@@ -361,7 +544,7 @@ export function applyCommand(document: Document, command: Command): DomainResult
   }
 }
 
-function cloneCommand(command: Command): Command {
+function clonePrimitiveCommand(command: PrimitiveCommand): PrimitiveCommand {
   switch (command.type) {
     case COMMAND_TYPES.CREATE_POINT:
       return command.index === undefined
@@ -386,11 +569,31 @@ function cloneCommand(command: Command): Command {
             to: { x: command.to.x, y: command.to.y, z: command.to.z },
             collision: command.collision,
           };
+    case COMMAND_TYPES.SET_DEPENDENCIES:
+      return command.index === undefined
+        ? {
+            type: COMMAND_TYPES.SET_DEPENDENCIES,
+            entityId: command.entityId,
+            dependsOn: [...command.dependsOn],
+          }
+        : {
+            type: COMMAND_TYPES.SET_DEPENDENCIES,
+            entityId: command.entityId,
+            dependsOn: [...command.dependsOn],
+            index: command.index,
+          };
     default: {
       const _exhaustive: never = command;
       return _exhaustive;
     }
   }
+}
+
+function cloneCommand(command: Command): Command {
+  if (command.type === COMMAND_TYPES.BATCH) {
+    return { type: COMMAND_TYPES.BATCH, commands: command.commands.map(clonePrimitiveCommand) };
+  }
+  return clonePrimitiveCommand(command);
 }
 
 function isValidLimit(limit: unknown): limit is number {
