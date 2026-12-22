@@ -41,8 +41,8 @@ describe('domain constants', () => {
     expect(COMMAND_TYPES).toEqual({
       CREATE_POINT: 'create-point',
       MOVE_POINT: 'move-point',
-      DELETE_POINT: 'delete-point',
       SET_DEPENDENCIES: 'set-dependencies',
+      DELETE_ENTITY: 'delete-entity',
       BATCH: 'batch',
     });
   });
@@ -80,7 +80,7 @@ describe('create-point', () => {
     const result = expectOk(applyCommand(document, command));
 
     expect(result.document.points).toEqual([{ id: 'p1', x: 1, y: 2, z: 3 }]);
-    expect(result.inverse).toEqual({ type: COMMAND_TYPES.DELETE_POINT, pointId: 'p1' });
+    expect(result.inverse).toEqual({ type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'p1' });
     expect(document.points).toEqual([]); // no mutation
   });
 
@@ -282,7 +282,7 @@ describe('move-point', () => {
   });
 });
 
-describe('delete-point', () => {
+describe('delete-entity', () => {
   it('removes the point and preserves relative order of remaining points', () => {
     const document = docWith([
       { id: 'a', x: 0, y: 0, z: 0 },
@@ -291,7 +291,7 @@ describe('delete-point', () => {
     ]);
 
     const result = expectOk(
-      applyCommand(document, { type: COMMAND_TYPES.DELETE_POINT, pointId: 'b' }),
+      applyCommand(document, { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'b' }),
     );
 
     expect(result.document.points).toEqual([
@@ -308,8 +308,8 @@ describe('delete-point', () => {
   it('fails with ENTITY_NOT_FOUND when point does not exist', () => {
     const error = expectError(
       applyCommand(createEmptyDocument(), {
-        type: COMMAND_TYPES.DELETE_POINT,
-        pointId: 'missing',
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'missing',
       }),
     );
     expect(error.code).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
@@ -344,14 +344,14 @@ describe('reversibility', () => {
     expect(restored.document).toEqual(original);
   });
 
-  it('delete-point inverse restores original document including order', () => {
+  it('delete-entity inverse restores original document including order', () => {
     const original = docWith([
       { id: 'a', x: 0, y: 0, z: 0 },
       { id: 'b', x: 1, y: 0, z: 0 },
       { id: 'c', x: 2, y: 0, z: 0 },
     ]);
     const applied = expectOk(
-      applyCommand(original, { type: COMMAND_TYPES.DELETE_POINT, pointId: 'b' }),
+      applyCommand(original, { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'b' }),
     );
     const restored = expectOk(applyCommand(applied.document, applied.inverse));
 
@@ -409,7 +409,7 @@ describe('history', () => {
     const executed = expectOk(executeCommand(document, history, command));
 
     expect(executed.document.points).toEqual([{ id: 'p1', x: 1, y: 2, z: 3 }]);
-    expect(executed.history.past).toEqual([{ type: COMMAND_TYPES.DELETE_POINT, pointId: 'p1' }]);
+    expect(executed.history.past).toEqual([{ type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'p1' }]);
     expect(executed.history.future).toEqual([]);
     expect(executed.history.limit).toBe(100);
     expect(document.points).toEqual([]);
@@ -804,8 +804,8 @@ describe('batch', () => {
           entityId: 'b',
           dependsOn: [],
         },
-        { type: COMMAND_TYPES.DELETE_POINT, pointId: 'b' },
-        { type: COMMAND_TYPES.DELETE_POINT, pointId: 'a' },
+        { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'b' },
+        { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'a' },
       ],
     });
     expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
@@ -852,5 +852,193 @@ describe('batch', () => {
     const redone = expectOk(redo(undone.document, undone.history));
     expect(redone.document).toEqual(executed.document);
     expect(redone.history.future).toEqual([]);
+  });
+});
+
+describe('delete-entity with dependents', () => {
+  const chain: Document = {
+    schemaVersion: SCHEMA_VERSION,
+    points: [
+      { id: 'root', x: 0, y: 0, z: 0 },
+      { id: 'a', x: 1, y: 0, z: 0 },
+      { id: 'b', x: 2, y: 0, z: 0 },
+      { id: 'c', x: 3, y: 0, z: 0 },
+      { id: 'other', x: 4, y: 0, z: 0 },
+    ],
+    dependencies: [
+      { entityId: 'a', dependsOn: 'root' },
+      { entityId: 'other', dependsOn: 'root' },
+      { entityId: 'b', dependsOn: 'a' },
+      { entityId: 'c', dependsOn: 'b' },
+    ],
+  };
+
+  it('rejects by default with HAS_DEPENDENTS and all transitive dependents in relatedIds', () => {
+    const history = expectOk(createHistory());
+    const error = expectError(
+      executeCommand(chain, history, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'root',
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.HAS_DEPENDENTS);
+    expect(error.relatedIds).toEqual(expect.arrayContaining(['a', 'b', 'c', 'other']));
+    expect(error.relatedIds).toHaveLength(4);
+    expect(chain.dependencies).toHaveLength(4);
+    expect(history.past).toEqual([]);
+  });
+
+  it('rejects with explicit reject policy and leaves document intact', () => {
+    const error = expectError(
+      applyCommand(chain, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'a',
+        onDependents: 'reject',
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.HAS_DEPENDENTS);
+    expect(error.relatedIds).toEqual(['b', 'c']);
+  });
+
+  it('rejects an invalid policy with INVALID_COMMAND', () => {
+    const error = expectError(
+      applyCommand(chain, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'c',
+        onDependents: 'force' as 'reject',
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_COMMAND);
+  });
+
+  it('deletes a leaf with its own dependency block and restores exact edge order', () => {
+    const original = chain;
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'other',
+      }),
+    );
+
+    expect(applied.document.points.map((point) => point.id)).toEqual(['root', 'a', 'b', 'c']);
+    expect(applied.document.dependencies).toEqual([
+      { entityId: 'a', dependsOn: 'root' },
+      { entityId: 'b', dependsOn: 'a' },
+      { entityId: 'c', dependsOn: 'b' },
+    ]);
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+  });
+
+  it('cascades root and transitive dependents, preserving survivor order and exact inverse', () => {
+    const original: Document = {
+      ...chain,
+      dependencies: [
+        { entityId: 'a', dependsOn: 'root' },
+        { entityId: 'a', dependsOn: 'other' },
+        { entityId: 'other', dependsOn: 'root' },
+        { entityId: 'b', dependsOn: 'a' },
+        { entityId: 'c', dependsOn: 'b' },
+        { entityId: 'c', dependsOn: 'other' },
+      ],
+    };
+    const history = expectOk(createHistory());
+
+    const applied = expectOk(
+      executeCommand(original, history, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'root',
+        onDependents: 'cascade',
+      }),
+    );
+
+    expect(applied.document.points).toEqual([]);
+    expect(applied.document.dependencies).toEqual([]);
+    expect(applied.history.past).toHaveLength(1);
+
+    const undone = expectOk(undo(applied.document, applied.history));
+    expect(undone.document).toEqual(original);
+
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(applied.document);
+  });
+
+  it('cascade preserves surviving points and remaining edges and restores exact order', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 's1', x: 0, y: 0, z: 0 },
+        { id: 'root', x: 1, y: 0, z: 0 },
+        { id: 'a', x: 2, y: 0, z: 0 },
+        { id: 's2', x: 3, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+        { id: 's3', x: 5, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 's2', dependsOn: 's1' },
+        { entityId: 'a', dependsOn: 's1' },
+        { entityId: 'a', dependsOn: 'root' },
+        { entityId: 's3', dependsOn: 's2' },
+        { entityId: 'b', dependsOn: 'a' },
+        { entityId: 'b', dependsOn: 's2' },
+      ],
+    };
+
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'root',
+        onDependents: 'cascade',
+      }),
+    );
+
+    expect(applied.document.points.map((point) => point.id)).toEqual(['s1', 's2', 's3']);
+    expect(applied.document.dependencies).toEqual([
+      { entityId: 's2', dependsOn: 's1' },
+      { entityId: 's3', dependsOn: 's2' },
+    ]);
+    expect(applied.inverse.type).toBe(COMMAND_TYPES.BATCH);
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+  });
+
+  it('cascade keeps unrelated points and edges in relative order and inverts exactly', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'survivor1', x: 0, y: 0, z: 0 },
+        { id: 'root', x: 1, y: 0, z: 0 },
+        { id: 'dep', x: 2, y: 0, z: 0 },
+        { id: 'survivor2', x: 3, y: 0, z: 0 },
+        { id: 'dep2', x: 4, y: 0, z: 0 },
+        { id: 'survivor3', x: 5, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 'dep', dependsOn: 'root' },
+        { entityId: 'dep', dependsOn: 'survivor1' },
+        { entityId: 'survivor2', dependsOn: 'survivor1' },
+        { entityId: 'dep2', dependsOn: 'dep' },
+        { entityId: 'survivor3', dependsOn: 'survivor2' },
+      ],
+    };
+
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'root',
+        onDependents: 'cascade',
+      }),
+    );
+
+    expect(applied.document.points.map((point) => point.id)).toEqual([
+      'survivor1',
+      'survivor2',
+      'survivor3',
+    ]);
+    expect(applied.document.dependencies).toEqual([
+      { entityId: 'survivor2', dependsOn: 'survivor1' },
+      { entityId: 'survivor3', dependsOn: 'survivor2' },
+    ]);
+    expect(applied.inverse.type).toBe(COMMAND_TYPES.BATCH);
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
   });
 });

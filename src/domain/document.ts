@@ -1,4 +1,11 @@
-﻿import { buildDependencyGraph, findDependencyCycle, type DependencyEdge } from './dependencies';
+﻿import {
+  buildDependencyGraph,
+  DEPENDENCY_DELETE_POLICIES,
+  findDependencyCycle,
+  getTransitiveDependents,
+  type DependencyDeletePolicy,
+  type DependencyEdge,
+} from './dependencies';
 import type { Point3 } from './point';
 
 export const SCHEMA_VERSION = 2 as const;
@@ -26,8 +33,8 @@ export type Document = DocumentV2;
 export const COMMAND_TYPES = {
   CREATE_POINT: 'create-point',
   MOVE_POINT: 'move-point',
-  DELETE_POINT: 'delete-point',
   SET_DEPENDENCIES: 'set-dependencies',
+  DELETE_ENTITY: 'delete-entity',
   BATCH: 'batch',
 } as const;
 
@@ -67,11 +74,6 @@ export type MovePointCommand = {
   collision?: PointCollisionMode; // default: 'keep-both'
 };
 
-export type DeletePointCommand = {
-  type: typeof COMMAND_TYPES.DELETE_POINT;
-  pointId: EntityId;
-};
-
 export type SetDependenciesCommand = {
   type: typeof COMMAND_TYPES.SET_DEPENDENCIES;
   entityId: EntityId;
@@ -79,8 +81,14 @@ export type SetDependenciesCommand = {
   index?: number;
 };
 
+export type DeleteEntityCommand = {
+  type: typeof COMMAND_TYPES.DELETE_ENTITY;
+  entityId: EntityId;
+  onDependents?: DependencyDeletePolicy;
+};
+
 export type PrimitiveCommand =
-  CreatePointCommand | MovePointCommand | DeletePointCommand | SetDependenciesCommand;
+  CreatePointCommand | MovePointCommand | SetDependenciesCommand | DeleteEntityCommand;
 
 export type BatchCommand = {
   type: typeof COMMAND_TYPES.BATCH;
@@ -204,43 +212,163 @@ function applyCreatePoint(document: Document, plan: CreatePointPlan): CommandExe
       points,
       dependencies: document.dependencies.map(cloneEdge),
     },
-    inverse: { type: COMMAND_TYPES.DELETE_POINT, pointId: plan.point.id },
+    inverse: { type: COMMAND_TYPES.DELETE_ENTITY, entityId: plan.point.id },
   };
 }
 
-function validateDeletePoint(
-  document: Document,
-  command: DeletePointCommand,
-): DomainResult<PointEntity & { index: number }> {
-  if (!isValidId(command.pointId)) {
-    return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Point id must be a non-empty string');
+function getBlockInsertIndex(
+  dependencies: readonly DependencyEdge[],
+  entityId: EntityId,
+): number | undefined {
+  const firstIndex = dependencies.findIndex((edge) => edge.entityId === entityId);
+  if (firstIndex === -1) {
+    return undefined;
   }
-  const index = findPointIndex(document, command.pointId);
-  if (index === -1) {
-    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Point not found: ${command.pointId}`);
-  }
-  const point = document.points[index];
-  if (!point) {
-    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Point not found: ${command.pointId}`);
-  }
-  return ok({ ...clonePoint(point), index });
+  return dependencies.slice(0, firstIndex).filter((edge) => edge.entityId !== entityId).length;
 }
 
-function applyDeletePoint(
+type DeleteEntityPlan = {
+  closure: Set<EntityId>;
+  inverse: Command;
+};
+
+type DependencyBlock = {
+  entityId: EntityId;
+  dependsOn: EntityId[];
+  startIndex: number;
+};
+
+function getDeletedBlocks(
+  dependencies: readonly DependencyEdge[],
+  closure: ReadonlySet<EntityId>,
+): DependencyBlock[] {
+  const blocks = new Map<EntityId, DependencyBlock>();
+  dependencies.forEach((edge, position) => {
+    if (!closure.has(edge.entityId)) {
+      return;
+    }
+    const existing = blocks.get(edge.entityId);
+    if (existing) {
+      existing.dependsOn.push(edge.dependsOn);
+    } else {
+      blocks.set(edge.entityId, {
+        entityId: edge.entityId,
+        dependsOn: [edge.dependsOn],
+        startIndex: position,
+      });
+    }
+  });
+  return [...blocks.values()].sort((a, b) => a.startIndex - b.startIndex);
+}
+
+function buildCascadeInverse(document: Document, closure: ReadonlySet<EntityId>): BatchCommand {
+  const points = document.points
+    .map((point, index) => ({ point: clonePoint(point), index }))
+    .filter((entry) => closure.has(entry.point.id));
+  const commands: PrimitiveCommand[] = points.map((entry) => ({
+    type: COMMAND_TYPES.CREATE_POINT,
+    point: entry.point,
+    index: entry.index,
+  }));
+
+  const entries = document.dependencies
+    .map((edge, originalIndex) => ({ edge, originalIndex }))
+    .filter((entry) => !closure.has(entry.edge.entityId) && !closure.has(entry.edge.dependsOn));
+
+  for (const block of getDeletedBlocks(document.dependencies, closure)) {
+    const index = entries.filter((entry) => entry.originalIndex < block.startIndex).length;
+    commands.push({
+      type: COMMAND_TYPES.SET_DEPENDENCIES,
+      entityId: block.entityId,
+      dependsOn: block.dependsOn,
+      index,
+    });
+    block.dependsOn.forEach((dependsOn, offset) => {
+      entries.push({
+        edge: { entityId: block.entityId, dependsOn },
+        originalIndex: block.startIndex + offset,
+      });
+    });
+  }
+
+  return { type: COMMAND_TYPES.BATCH, commands };
+}
+
+function buildRejectInverse(document: Document, entityId: EntityId): Command | null {
+  const index = findPointIndex(document, entityId);
+  const point = index === -1 ? undefined : document.points[index];
+  if (!point) {
+    return null;
+  }
+  const create: CreatePointCommand = {
+    type: COMMAND_TYPES.CREATE_POINT,
+    point: clonePoint(point),
+    index,
+  };
+  const blockIndex = getBlockInsertIndex(document.dependencies, entityId);
+  if (blockIndex === undefined) {
+    return create;
+  }
+  return {
+    type: COMMAND_TYPES.BATCH,
+    commands: [
+      create,
+      {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId,
+        dependsOn: document.dependencies
+          .filter((edge) => edge.entityId === entityId)
+          .map((edge) => edge.dependsOn),
+        index: blockIndex,
+      },
+    ],
+  };
+}
+
+function validateDeleteEntity(
   document: Document,
-  point: PointEntity & { index: number },
-): CommandExecution {
+  command: DeleteEntityCommand,
+): DomainResult<DeleteEntityPlan> {
+  if (!isValidId(command.entityId)) {
+    return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Entity id must be a non-empty string');
+  }
+  const mode = command.onDependents ?? DEPENDENCY_DELETE_POLICIES.REJECT;
+  if (mode !== DEPENDENCY_DELETE_POLICIES.REJECT && mode !== DEPENDENCY_DELETE_POLICIES.CASCADE) {
+    return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, `Invalid delete policy: ${String(mode)}`);
+  }
+  if (findPointIndex(document, command.entityId) === -1) {
+    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${command.entityId}`);
+  }
+
+  const graph = buildDependencyGraph(document.dependencies);
+  const dependents = getTransitiveDependents(graph, command.entityId);
+  if (mode === DEPENDENCY_DELETE_POLICIES.REJECT && dependents.length > 0) {
+    return err(
+      DOMAIN_ERROR_CODES.HAS_DEPENDENTS,
+      `Entity has dependents: ${command.entityId}`,
+      dependents,
+    );
+  }
+
+  const closure = new Set<EntityId>([command.entityId, ...dependents]);
+  const inverse =
+    mode === DEPENDENCY_DELETE_POLICIES.CASCADE
+      ? buildCascadeInverse(document, closure)
+      : (buildRejectInverse(document, command.entityId) as Command);
+
+  return ok({ closure, inverse });
+}
+
+function applyDeleteEntity(document: Document, plan: DeleteEntityPlan): CommandExecution {
   return {
     document: {
       schemaVersion: document.schemaVersion,
-      points: document.points.filter((candidate) => candidate.id !== point.id).map(clonePoint),
-      dependencies: document.dependencies.map(cloneEdge),
+      points: document.points.filter((point) => !plan.closure.has(point.id)).map(clonePoint),
+      dependencies: document.dependencies
+        .filter((edge) => !plan.closure.has(edge.entityId) && !plan.closure.has(edge.dependsOn))
+        .map(cloneEdge),
     },
-    inverse: {
-      type: COMMAND_TYPES.CREATE_POINT,
-      point: clonePoint(point),
-      index: point.index,
-    },
+    inverse: plan.inverse,
   };
 }
 
@@ -391,16 +519,8 @@ function validateSetDependencies(
     dependsOn.push(id);
   }
 
-  const firstExistingIndex = document.dependencies.findIndex(
-    (edge) => edge.entityId === command.entityId,
-  );
   const remaining = document.dependencies.filter((edge) => edge.entityId !== command.entityId);
-  const originalBlockIndex =
-    firstExistingIndex === -1
-      ? undefined
-      : document.dependencies
-          .slice(0, firstExistingIndex)
-          .filter((edge) => edge.entityId !== command.entityId).length;
+  const originalBlockIndex = getBlockInsertIndex(document.dependencies, command.entityId);
 
   const index = command.index ?? remaining.length;
   if (!isValidIndex(index, remaining.length)) {
@@ -504,12 +624,12 @@ export function applyCommand(document: Document, command: Command): DomainResult
       }
       return ok(applyCreatePoint(base, validated.value));
     }
-    case COMMAND_TYPES.DELETE_POINT: {
-      const validated = validateDeletePoint(base, command);
+    case COMMAND_TYPES.DELETE_ENTITY: {
+      const validated = validateDeleteEntity(base, command);
       if (!validated.ok) {
         return validated;
       }
-      return ok(applyDeletePoint(base, validated.value));
+      return ok(applyDeleteEntity(base, validated.value));
     }
     case COMMAND_TYPES.MOVE_POINT: {
       const validated = validateMovePoint(base, command);
@@ -554,8 +674,14 @@ function clonePrimitiveCommand(command: PrimitiveCommand): PrimitiveCommand {
             point: clonePoint(command.point),
             index: command.index,
           };
-    case COMMAND_TYPES.DELETE_POINT:
-      return { type: COMMAND_TYPES.DELETE_POINT, pointId: command.pointId };
+    case COMMAND_TYPES.DELETE_ENTITY:
+      return command.onDependents === undefined
+        ? { type: COMMAND_TYPES.DELETE_ENTITY, entityId: command.entityId }
+        : {
+            type: COMMAND_TYPES.DELETE_ENTITY,
+            entityId: command.entityId,
+            onDependents: command.onDependents,
+          };
     case COMMAND_TYPES.MOVE_POINT:
       return command.collision === undefined
         ? {
