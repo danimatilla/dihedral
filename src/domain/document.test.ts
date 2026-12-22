@@ -234,9 +234,14 @@ describe('move-point', () => {
       { id: 'other', x: 9, y: 9, z: 9 },
     ]);
     expect(result.inverse).toEqual({
-      type: COMMAND_TYPES.CREATE_POINT,
-      point: { id: 'source', x: 0, y: 0, z: 0 },
-      index: 0,
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        {
+          type: COMMAND_TYPES.CREATE_POINT,
+          point: { id: 'source', x: 0, y: 0, z: 0 },
+          index: 0,
+        },
+      ],
     });
   });
 
@@ -375,6 +380,106 @@ describe('reversibility', () => {
     const restored = expectOk(applyCommand(applied.document, applied.inverse));
 
     expect(restored.document).toEqual(original);
+  });
+
+  it('merge reassigns source dependents to target, deduplicates, and restores exactly', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'source', x: 0, y: 0, z: 0 },
+        { id: 'target', x: 1, y: 0, z: 0 },
+        { id: 'dep', x: 2, y: 0, z: 0 },
+        { id: 'both', x: 3, y: 0, z: 0 },
+        { id: 'other', x: 4, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 'dep', dependsOn: 'source' },
+        { entityId: 'other', dependsOn: 'dep' },
+        { entityId: 'both', dependsOn: 'source' },
+        { entityId: 'both', dependsOn: 'target' },
+        { entityId: 'source', dependsOn: 'target' },
+      ],
+    };
+
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 1, y: 0, z: 0 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+
+    expect(applied.document.points.map((point) => point.id)).toEqual([
+      'target',
+      'dep',
+      'both',
+      'other',
+    ]);
+    expect(applied.document.dependencies).toEqual([
+      { entityId: 'dep', dependsOn: 'target' },
+      { entityId: 'other', dependsOn: 'dep' },
+      { entityId: 'both', dependsOn: 'target' },
+    ]);
+    expect(applied.inverse.type).toBe(COMMAND_TYPES.BATCH);
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+  });
+
+  it('merge rejects when target depends on source with DEPENDENCY_CYCLE', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'source', x: 0, y: 0, z: 0 },
+        { id: 'mid', x: 1, y: 0, z: 0 },
+        { id: 'target', x: 2, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 'mid', dependsOn: 'source' },
+        { entityId: 'target', dependsOn: 'mid' },
+      ],
+    };
+
+    const error = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 2, y: 0, z: 0 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.DEPENDENCY_CYCLE);
+    expect(error.relatedIds).toEqual(['mid', 'target']);
+    expect(original.points).toHaveLength(3);
+    expect(original.dependencies).toHaveLength(2);
+  });
+
+  it('merge to a free destination does not rewrite dependencies', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'p1', x: 0, y: 0, z: 0 },
+        { id: 'p2', x: 1, y: 0, z: 0 },
+      ],
+      dependencies: [{ entityId: 'p2', dependsOn: 'p1' }],
+    };
+
+    const applied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'p1',
+        to: { x: 5, y: 0, z: 0 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+
+    expect(applied.document.dependencies).toEqual(original.dependencies);
+    expect(applied.inverse).toEqual({
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'p1',
+      to: { x: 0, y: 0, z: 0 },
+      collision: COLLISION_MODES.KEEP_BOTH,
+    });
   });
 });
 

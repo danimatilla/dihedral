@@ -376,9 +376,92 @@ type MovePointPlan = {
   source: PointEntity;
   sourceIndex: number;
   to: Point3;
-  mode: PointCollisionMode;
   target: PointEntity | null;
+  dependencies: DependencyEdge[];
+  inverse: Command;
 };
+
+function buildMergeDependencies(
+  document: Document,
+  source: PointEntity,
+  target: PointEntity,
+): DomainResult<{ dependencies: DependencyEdge[]; inverse: BatchCommand }> {
+  const dependencies: DependencyEdge[] = [];
+  const seen = new Set<string>();
+  const affected = new Set<EntityId>();
+
+  for (const edge of document.dependencies) {
+    if (edge.entityId === source.id) {
+      affected.add(source.id);
+      continue;
+    }
+    const dependsOn = edge.dependsOn === source.id ? target.id : edge.dependsOn;
+    if (edge.dependsOn === source.id) {
+      affected.add(edge.entityId);
+    }
+    const key = JSON.stringify([edge.entityId, dependsOn]);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    dependencies.push({ entityId: edge.entityId, dependsOn });
+  }
+
+  const cycle = findDependencyCycle(buildDependencyGraph(dependencies));
+  if (cycle) {
+    return err(
+      DOMAIN_ERROR_CODES.DEPENDENCY_CYCLE,
+      `Merge would create a dependency cycle: ${cycle.join(' -> ')}`,
+      cycle,
+    );
+  }
+
+  const firstPosition = new Map<string, number>();
+  document.dependencies.forEach((edge, position) => {
+    const key = JSON.stringify([edge.entityId, edge.dependsOn]);
+    if (!firstPosition.has(key)) {
+      firstPosition.set(key, position);
+    }
+  });
+
+  const entries = dependencies
+    .filter((edge) => !affected.has(edge.entityId))
+    .map((edge) => ({
+      edge,
+      originalIndex: firstPosition.get(JSON.stringify([edge.entityId, edge.dependsOn])) as number,
+    }));
+
+  const blocks = getDeletedBlocks(document.dependencies, affected).sort(
+    (a, b) => a.startIndex - b.startIndex,
+  );
+  const commands: PrimitiveCommand[] = [
+    {
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: clonePoint(source),
+      index: findPointIndex(document, source.id),
+    },
+  ];
+  for (const block of blocks) {
+    const index = entries.filter((entry) => entry.originalIndex < block.startIndex).length;
+    commands.push({
+      type: COMMAND_TYPES.SET_DEPENDENCIES,
+      entityId: block.entityId,
+      dependsOn: block.dependsOn,
+      index,
+    });
+    block.dependsOn.forEach((dependsOn, offset) => {
+      entries.push({
+        edge: { entityId: block.entityId, dependsOn },
+        originalIndex: block.startIndex + offset,
+      });
+    });
+  }
+
+  return ok({
+    dependencies,
+    inverse: { type: COMMAND_TYPES.BATCH, commands },
+  });
+}
 
 function validateMovePoint(
   document: Document,
@@ -427,12 +510,34 @@ function validateMovePoint(
     mode === COLLISION_MODES.MERGE && occupants.length === 1
       ? clonePoint(occupants[0] as PointEntity)
       : null;
+
+  if (target) {
+    const merge = buildMergeDependencies(document, source, target);
+    if (!merge.ok) {
+      return merge;
+    }
+    return ok({
+      source: clonePoint(source),
+      sourceIndex: index,
+      to: { x: command.to.x, y: command.to.y, z: command.to.z },
+      target,
+      dependencies: merge.value.dependencies,
+      inverse: merge.value.inverse,
+    });
+  }
+
   return ok({
     source: clonePoint(source),
     sourceIndex: index,
     to: { x: command.to.x, y: command.to.y, z: command.to.z },
-    mode,
-    target,
+    target: null,
+    dependencies: document.dependencies.map(cloneEdge),
+    inverse: {
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: source.id,
+      to: { x: source.x, y: source.y, z: source.z },
+      collision: COLLISION_MODES.KEEP_BOTH,
+    },
   });
 }
 
@@ -442,13 +547,9 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
       document: {
         schemaVersion: document.schemaVersion,
         points: document.points.filter((point) => point.id !== plan.source.id).map(clonePoint),
-        dependencies: document.dependencies.map(cloneEdge),
+        dependencies: plan.dependencies.map(cloneEdge),
       },
-      inverse: {
-        type: COMMAND_TYPES.CREATE_POINT,
-        point: clonePoint(plan.source),
-        index: plan.sourceIndex,
-      },
+      inverse: plan.inverse,
     };
   }
 
@@ -466,14 +567,9 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
           z: plan.to.z,
         };
       }),
-      dependencies: document.dependencies.map(cloneEdge),
+      dependencies: plan.dependencies.map(cloneEdge),
     },
-    inverse: {
-      type: COMMAND_TYPES.MOVE_POINT,
-      pointId: plan.source.id,
-      to: { x: plan.source.x, y: plan.source.y, z: plan.source.z },
-      collision: COLLISION_MODES.KEEP_BOTH,
-    },
+    inverse: plan.inverse,
   };
 }
 
