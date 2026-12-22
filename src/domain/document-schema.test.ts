@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { DOMAIN_ERROR_CODES, SCHEMA_VERSION, createEmptyDocument, type Document } from './document';
+import { createEmptyDocument, DOMAIN_ERROR_CODES, SCHEMA_VERSION, type Document } from './document';
 import { migrateDocument, parseDocument, serializeDocument } from './document-schema';
 
 function expectOk<T>(result: { ok: true; value: T } | { ok: false; error: unknown }): T {
@@ -19,13 +19,17 @@ function expectError(result: { ok: boolean; error?: { code: string; message: str
 }
 
 describe('parseDocument / serializeDocument', () => {
-  it('round-trips a valid document and preserves point order', () => {
+  it('round-trips a valid v2 document and preserves point and dependency order', () => {
     const document: Document = {
       schemaVersion: SCHEMA_VERSION,
       points: [
         { id: 'p1', x: 1, y: 2, z: 3 },
         { id: 'p2', x: -4, y: 0, z: 0 },
         { id: 'p3', x: 0, y: -1, z: 5 },
+      ],
+      dependencies: [
+        { entityId: 'p2', dependsOn: 'p1' },
+        { entityId: 'p3', dependsOn: 'p1' },
       ],
     };
 
@@ -34,12 +38,14 @@ describe('parseDocument / serializeDocument', () => {
 
     expect(value).toEqual(document);
     expect(value.points.map((point) => point.id)).toEqual(['p1', 'p2', 'p3']);
+    expect(value.dependencies).toEqual(document.dependencies);
   });
 
   it('accepts an empty valid document', () => {
     const document = createEmptyDocument();
     const result = parseDocument(document);
     expect(expectOk(result)).toEqual(document);
+    expect(result.ok && result.value.dependencies).toEqual([]);
   });
 
   it('accepts points on PH, PV, LT and bisectors as valid coordinates', () => {
@@ -52,6 +58,7 @@ describe('parseDocument / serializeDocument', () => {
         { id: 'b1', x: 4, y: 5, z: 5 },
         { id: 'b2', x: 5, y: -2, z: 2 },
       ],
+      dependencies: [],
     };
 
     expect(expectOk(parseDocument(document))).toEqual(document);
@@ -64,6 +71,7 @@ describe('parseDocument / serializeDocument', () => {
         { id: 'a', x: 1, y: 2, z: 3 },
         { id: 'b', x: 1, y: 2, z: 3 },
       ],
+      dependencies: [],
     };
 
     const result = expectOk(parseDocument(document));
@@ -72,8 +80,25 @@ describe('parseDocument / serializeDocument', () => {
     expect(result.points[1]?.id).toBe('b');
   });
 
+  it('rejects v1 documents', () => {
+    const error = expectError(parseDocument({ schemaVersion: 1, points: [] }));
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+  });
+
   it('rejects unknown schema version', () => {
-    const error = expectError(parseDocument({ schemaVersion: 2, points: [] }));
+    const error = expectError(parseDocument({ schemaVersion: 99, points: [], dependencies: [] }));
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+  });
+
+  it('rejects missing dependencies field', () => {
+    const error = expectError(parseDocument({ schemaVersion: SCHEMA_VERSION, points: [] }));
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+  });
+
+  it('rejects extra fields', () => {
+    const error = expectError(
+      parseDocument({ schemaVersion: SCHEMA_VERSION, points: [], dependencies: [], extra: 1 }),
+    );
     expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 
@@ -85,6 +110,7 @@ describe('parseDocument / serializeDocument', () => {
           { id: 'dup', x: 0, y: 0, z: 0 },
           { id: 'dup', x: 1, y: 0, z: 0 },
         ],
+        dependencies: [],
       }),
     );
     expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
@@ -96,6 +122,7 @@ describe('parseDocument / serializeDocument', () => {
       parseDocument({
         schemaVersion: SCHEMA_VERSION,
         points: [{ id: '', x: 0, y: 0, z: 0 }],
+        dependencies: [],
       }),
     );
     expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
@@ -106,6 +133,7 @@ describe('parseDocument / serializeDocument', () => {
       parseDocument({
         schemaVersion: SCHEMA_VERSION,
         points: [{ id: 'p1', x: 0, y: 0 }],
+        dependencies: [],
       }),
     );
     expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
@@ -116,6 +144,7 @@ describe('parseDocument / serializeDocument', () => {
       parseDocument({
         schemaVersion: SCHEMA_VERSION,
         points: [{ id: 'p1', x: Number.NaN, y: 0, z: 0 }],
+        dependencies: [],
       }),
     );
     expect(nan.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
@@ -124,9 +153,80 @@ describe('parseDocument / serializeDocument', () => {
       parseDocument({
         schemaVersion: SCHEMA_VERSION,
         points: [{ id: 'p1', x: 0, y: Number.POSITIVE_INFINITY, z: 0 }],
+        dependencies: [],
       }),
     );
     expect(inf.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+  });
+
+  it('rejects edges with nonexistent endpoints', () => {
+    const missingEntity = expectError(
+      parseDocument({
+        schemaVersion: SCHEMA_VERSION,
+        points: [{ id: 'a', x: 0, y: 0, z: 0 }],
+        dependencies: [{ entityId: 'ghost', dependsOn: 'a' }],
+      }),
+    );
+    expect(missingEntity.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+
+    const missingDependency = expectError(
+      parseDocument({
+        schemaVersion: SCHEMA_VERSION,
+        points: [{ id: 'a', x: 0, y: 0, z: 0 }],
+        dependencies: [{ entityId: 'a', dependsOn: 'ghost' }],
+      }),
+    );
+    expect(missingDependency.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+  });
+
+  it('rejects self-dependencies', () => {
+    const error = expectError(
+      parseDocument({
+        schemaVersion: SCHEMA_VERSION,
+        points: [{ id: 'a', x: 0, y: 0, z: 0 }],
+        dependencies: [{ entityId: 'a', dependsOn: 'a' }],
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+    expect(error.message).toContain('Self-dependency');
+  });
+
+  it('rejects duplicate dependency edges', () => {
+    const error = expectError(
+      parseDocument({
+        schemaVersion: SCHEMA_VERSION,
+        points: [
+          { id: 'a', x: 0, y: 0, z: 0 },
+          { id: 'b', x: 1, y: 0, z: 0 },
+        ],
+        dependencies: [
+          { entityId: 'a', dependsOn: 'b' },
+          { entityId: 'a', dependsOn: 'b' },
+        ],
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+    expect(error.message).toContain('Duplicate dependency');
+  });
+
+  it('rejects dependency cycles', () => {
+    const error = expectError(
+      parseDocument({
+        schemaVersion: SCHEMA_VERSION,
+        points: [
+          { id: 'a', x: 0, y: 0, z: 0 },
+          { id: 'b', x: 1, y: 0, z: 0 },
+          { id: 'c', x: 2, y: 0, z: 0 },
+        ],
+        dependencies: [
+          { entityId: 'a', dependsOn: 'b' },
+          { entityId: 'b', dependsOn: 'c' },
+          { entityId: 'c', dependsOn: 'a' },
+        ],
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+    expect(error.message).toContain('Dependency cycle');
   });
 
   it('rejects invalid JSON string input', () => {
@@ -136,9 +236,47 @@ describe('parseDocument / serializeDocument', () => {
 });
 
 describe('migrateDocument', () => {
-  it('returns normalized v1 document for valid v1 input', () => {
-    const document = createEmptyDocument();
-    expect(expectOk(migrateDocument(document))).toEqual(document);
+  it('converts valid v1 documents to v2 with empty dependencies', () => {
+    const v1 = {
+      schemaVersion: 1,
+      points: [
+        { id: 'p1', x: 1, y: 2, z: 3 },
+        { id: 'p2', x: -4, y: 0, z: 0 },
+      ],
+    };
+
+    const result = expectOk(migrateDocument(v1));
+    expect(result).toEqual({ schemaVersion: 2, points: v1.points, dependencies: [] });
+    expect(expectOk(parseDocument(serializeDocument(result)))).toEqual(result);
+  });
+
+  it('accepts valid v2 documents', () => {
+    const document: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 1, y: 0, z: 0 },
+      ],
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+
+    expect(expectOk(migrateDocument(serializeDocument(document)))).toEqual(document);
+  });
+
+  it('rejects invalid v1 documents', () => {
+    const duplicate = expectError(
+      migrateDocument({
+        schemaVersion: 1,
+        points: [
+          { id: 'dup', x: 0, y: 0, z: 0 },
+          { id: 'dup', x: 1, y: 0, z: 0 },
+        ],
+      }),
+    );
+    expect(duplicate.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
+
+    const extra = expectError(migrateDocument({ schemaVersion: 1, points: [], extra: true }));
+    expect(extra.code).toBe(DOMAIN_ERROR_CODES.INVALID_DOCUMENT);
   });
 
   it('rejects unknown versions', () => {

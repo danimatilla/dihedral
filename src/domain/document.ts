@@ -1,6 +1,7 @@
-﻿import type { Point3 } from './point';
+﻿import type { DependencyEdge } from './dependencies';
+import type { Point3 } from './point';
 
-export const SCHEMA_VERSION = 1 as const;
+export const SCHEMA_VERSION = 2 as const;
 export const DEFAULT_HISTORY_LIMIT = 100;
 
 export type EntityId = string;
@@ -10,11 +11,17 @@ export type PointEntity = Point3 & {
 };
 
 export type DocumentV1 = {
-  schemaVersion: typeof SCHEMA_VERSION;
+  schemaVersion: 1;
   points: PointEntity[];
 };
 
-export type Document = DocumentV1;
+export type DocumentV2 = {
+  schemaVersion: typeof SCHEMA_VERSION;
+  points: PointEntity[];
+  dependencies: DependencyEdge[];
+};
+
+export type Document = DocumentV2;
 
 export const COMMAND_TYPES = {
   CREATE_POINT: 'create-point',
@@ -84,6 +91,7 @@ export function createEmptyDocument(): Document {
   return {
     schemaVersion: SCHEMA_VERSION,
     points: [],
+    dependencies: [],
   };
 }
 
@@ -115,10 +123,15 @@ function clonePoint(point: PointEntity): PointEntity {
   return { id: point.id, x: point.x, y: point.y, z: point.z };
 }
 
+function cloneEdge(edge: DependencyEdge): DependencyEdge {
+  return { entityId: edge.entityId, dependsOn: edge.dependsOn };
+}
+
 function cloneDocument(document: Document): Document {
   return {
     schemaVersion: document.schemaVersion,
     points: document.points.map(clonePoint),
+    dependencies: document.dependencies.map(cloneEdge),
   };
 }
 
@@ -168,6 +181,7 @@ function applyCreatePoint(document: Document, plan: CreatePointPlan): CommandExe
     document: {
       schemaVersion: document.schemaVersion,
       points,
+      dependencies: document.dependencies.map(cloneEdge),
     },
     inverse: { type: COMMAND_TYPES.DELETE_POINT, pointId: plan.point.id },
   };
@@ -199,6 +213,7 @@ function applyDeletePoint(
     document: {
       schemaVersion: document.schemaVersion,
       points: document.points.filter((candidate) => candidate.id !== point.id).map(clonePoint),
+      dependencies: document.dependencies.map(cloneEdge),
     },
     inverse: {
       type: COMMAND_TYPES.CREATE_POINT,
@@ -278,6 +293,7 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
       document: {
         schemaVersion: document.schemaVersion,
         points: document.points.filter((point) => point.id !== plan.source.id).map(clonePoint),
+        dependencies: document.dependencies.map(cloneEdge),
       },
       inverse: {
         type: COMMAND_TYPES.CREATE_POINT,
@@ -301,6 +317,7 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
           z: plan.to.z,
         };
       }),
+      dependencies: document.dependencies.map(cloneEdge),
     },
     inverse: {
       type: COMMAND_TYPES.MOVE_POINT,

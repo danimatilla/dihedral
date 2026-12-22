@@ -8,6 +8,7 @@ import {
   DOMAIN_ERROR_CODES,
   executeCommand,
   redo,
+  SCHEMA_VERSION,
   undo,
   type Command,
   type Document,
@@ -32,7 +33,7 @@ function expectError(result: DomainResult<unknown>): DomainError {
 }
 
 function docWith(points: Document['points']): Document {
-  return { schemaVersion: 1, points };
+  return { schemaVersion: SCHEMA_VERSION, points, dependencies: [] };
 }
 
 describe('domain constants', () => {
