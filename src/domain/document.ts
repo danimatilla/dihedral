@@ -2,6 +2,7 @@
   buildDependencyGraph,
   DEPENDENCY_DELETE_POLICIES,
   findDependencyCycle,
+  getPropagationOrder,
   getTransitiveDependents,
   type DependencyDeletePolicy,
   type DependencyEdge,
@@ -108,6 +109,20 @@ export type DomainResult<T> = { ok: true; value: T } | { ok: false; error: Domai
 export type CommandExecution = {
   document: Document;
   inverse: Command;
+};
+
+export type RecomputeEntity = (
+  document: Document,
+  entityId: EntityId,
+) => DomainResult<Command | null>;
+
+export type PropagationResult = {
+  document: Document;
+  inverse: Command | null;
+};
+
+export type ExecuteOptions = {
+  propagate?: RecomputeEntity;
 };
 
 export type History = {
@@ -701,11 +716,19 @@ function applyBatch(
 
   return ok({
     document: current,
-    inverse: {
-      type: COMMAND_TYPES.BATCH,
-      commands: flattenCommands(inverses.reverse()),
-    },
+    inverse: combineInverses(inverses.reverse()) as Command,
   });
+}
+
+function combineInverses(inverses: readonly Command[]): Command | null {
+  const flat = flattenCommands(inverses);
+  if (flat.length === 0) {
+    return null;
+  }
+  if (flat.length === 1) {
+    return flat[0] as PrimitiveCommand;
+  }
+  return { type: COMMAND_TYPES.BATCH, commands: flat };
 }
 
 export function applyCommand(document: Document, command: Command): DomainResult<CommandExecution> {
@@ -836,10 +859,123 @@ export type HistoryState = {
   history: History;
 };
 
+function runPropagation(
+  document: Document,
+  order: readonly EntityId[],
+  recompute: RecomputeEntity,
+): DomainResult<PropagationResult> {
+  let current = cloneDocument(document);
+  const inverses: Command[] = [];
+
+  for (const entityId of order) {
+    const recomputed = recompute(current, entityId);
+    if (!recomputed.ok) {
+      return recomputed;
+    }
+    const command = recomputed.value;
+    if (command === null) {
+      continue;
+    }
+    const applied = applyCommand(current, command);
+    if (!applied.ok) {
+      return applied;
+    }
+    current = applied.value.document;
+    inverses.push(applied.value.inverse);
+  }
+
+  return ok({ document: current, inverse: combineInverses(inverses.reverse()) });
+}
+
+export function propagateChange(
+  document: Document,
+  changedEntityIds: readonly EntityId[],
+  recompute: RecomputeEntity,
+): DomainResult<PropagationResult> {
+  for (const entityId of changedEntityIds) {
+    if (!isValidId(entityId)) {
+      return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Entity id must be a non-empty string');
+    }
+    if (findPointIndex(document, entityId) === -1) {
+      return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${entityId}`);
+    }
+  }
+
+  const order = getPropagationOrder(buildDependencyGraph(document.dependencies), changedEntityIds);
+  return runPropagation(document, order, recompute);
+}
+
+function getAffectedDependents(document: Document, command: PrimitiveCommand): EntityId[] {
+  if (command.type !== COMMAND_TYPES.MOVE_POINT) {
+    return [];
+  }
+  return getPropagationOrder(buildDependencyGraph(document.dependencies), [command.pointId]);
+}
+
+function executePrimitiveWithPropagation(
+  document: Document,
+  command: PrimitiveCommand,
+  propagate: RecomputeEntity | undefined,
+): DomainResult<{ document: Document; inverse: Command }> {
+  const affected = getAffectedDependents(document, command);
+  const applied = applyCommand(document, command);
+  if (!applied.ok) {
+    return applied;
+  }
+  if (affected.length === 0) {
+    return applied;
+  }
+  if (!propagate) {
+    return err(
+      DOMAIN_ERROR_CODES.PROPAGATION_REQUIRED,
+      'Propagation handler is required for affected dependents',
+      affected,
+    );
+  }
+
+  const propagation = runPropagation(applied.value.document, affected, propagate);
+  if (!propagation.ok) {
+    return propagation;
+  }
+  const inverses: Command[] = [applied.value.inverse];
+  if (propagation.value.inverse) {
+    inverses.push(propagation.value.inverse);
+  }
+  return ok({
+    document: propagation.value.document,
+    inverse: combineInverses(inverses.reverse()) as Command,
+  });
+}
+
+function executeWithPropagation(
+  document: Document,
+  command: Command,
+  propagate: RecomputeEntity | undefined,
+): DomainResult<{ document: Document; inverse: Command }> {
+  if (command.type === COMMAND_TYPES.BATCH) {
+    let current = document;
+    const inverses: Command[] = [];
+    for (const subcommand of command.commands) {
+      const step = executePrimitiveWithPropagation(current, subcommand, propagate);
+      if (!step.ok) {
+        return step;
+      }
+      current = step.value.document;
+      inverses.push(step.value.inverse);
+    }
+    return ok({
+      document: current,
+      inverse: combineInverses(inverses.reverse()) as Command,
+    });
+  }
+  return executePrimitiveWithPropagation(document, command, propagate);
+}
+
 export function executeCommand(
   document: Document,
   history: History,
   command: Command,
+  options?: ExecuteOptions,
 ): DomainResult<HistoryState> {
   if (!isValidLimit(history.limit)) {
     return err(
@@ -848,7 +984,7 @@ export function executeCommand(
     );
   }
 
-  const applied = applyCommand(document, command);
+  const applied = executeWithPropagation(document, command, options?.propagate);
   if (!applied.ok) {
     return applied;
   }

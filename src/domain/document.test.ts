@@ -7,6 +7,7 @@ import {
   createHistory,
   DOMAIN_ERROR_CODES,
   executeCommand,
+  propagateChange,
   redo,
   SCHEMA_VERSION,
   undo,
@@ -14,6 +15,8 @@ import {
   type Document,
   type DomainError,
   type DomainResult,
+  type EntityId,
+  type RecomputeEntity,
 } from './document';
 
 function expectOk<T>(result: DomainResult<T>): T {
@@ -1145,5 +1148,422 @@ describe('delete-entity with dependents', () => {
     ]);
     expect(applied.inverse.type).toBe(COMMAND_TYPES.BATCH);
     expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+  });
+});
+
+function shiftX(seen: EntityId[] = [], skip: EntityId[] = []): RecomputeEntity {
+  return (document, entityId) => {
+    seen.push(entityId);
+    if (skip.includes(entityId)) {
+      return { ok: true, value: null };
+    }
+    const point = document.points.find((candidate) => candidate.id === entityId);
+    if (!point) {
+      return {
+        ok: false,
+        error: {
+          code: DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND,
+          message: `Point not found: ${entityId}`,
+        },
+      };
+    }
+    return {
+      ok: true,
+      value: {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: entityId,
+        to: { x: point.x + 1, y: point.y, z: point.z },
+        collision: COLLISION_MODES.KEEP_BOTH,
+      },
+    };
+  };
+}
+
+describe('propagateChange', () => {
+  it('calls the handler in topological order, skips null and returns a single flat inverse', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 0, z: 0 },
+        { id: 'd', x: 0, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 'b', dependsOn: 'a' },
+        { entityId: 'c', dependsOn: 'a' },
+        { entityId: 'd', dependsOn: 'b' },
+        { entityId: 'd', dependsOn: 'c' },
+      ],
+    };
+    const seen: EntityId[] = [];
+
+    const propagated = expectOk(propagateChange(original, ['a'], shiftX(seen, ['c'])));
+
+    expect(seen).toEqual(['b', 'c', 'd']);
+    expect(propagated.document.points.map((point) => [point.id, point.x])).toEqual([
+      ['a', 0],
+      ['b', 1],
+      ['c', 0],
+      ['d', 1],
+    ]);
+    expect(propagated.inverse?.type).toBe(COMMAND_TYPES.BATCH);
+    expect(
+      expectOk(applyCommand(propagated.document, propagated.inverse as Command)).document,
+    ).toEqual(original);
+    expect(original.points.map((point) => point.x)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('returns a null inverse when no entity changes', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+      ]),
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+
+    const propagated = expectOk(
+      propagateChange(original, ['a'], () => ({ ok: true, value: null })),
+    );
+    expect(propagated.document).toEqual(original);
+    expect(propagated.inverse).toBeNull();
+  });
+
+  it('returns a single primitive inverse when only one entity changes', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+      ]),
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+
+    const propagated = expectOk(propagateChange(original, ['a'], shiftX([])));
+    expect(propagated.inverse).toEqual({
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'b',
+      to: { x: 0, y: 0, z: 0 },
+      collision: COLLISION_MODES.KEEP_BOTH,
+    });
+    expect(
+      expectOk(applyCommand(propagated.document, propagated.inverse as Command)).document,
+    ).toEqual(original);
+  });
+
+  it('rejects invalid or missing changed ids without mutating the document', () => {
+    const original = docWith([{ id: 'a', x: 0, y: 0, z: 0 }]);
+    expect(expectError(propagateChange(original, [''], shiftX([]))).code).toBe(
+      DOMAIN_ERROR_CODES.INVALID_COMMAND,
+    );
+    expect(expectError(propagateChange(original, ['missing'], shiftX([]))).code).toBe(
+      DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND,
+    );
+    expect(original.points).toHaveLength(1);
+  });
+
+  it('aborts with a typed error when the callback fails', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+      ]),
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+    const recompute: RecomputeEntity = () => ({
+      ok: false,
+      error: { code: DOMAIN_ERROR_CODES.NO_OP_COMMAND, message: 'Cannot recompute' },
+    });
+
+    expect(expectError(propagateChange(original, ['a'], recompute)).code).toBe(
+      DOMAIN_ERROR_CODES.NO_OP_COMMAND,
+    );
+    expect(original.points.map((point) => point.x)).toEqual([0, 0]);
+  });
+
+  it('aborts with a typed error when a command returned by the callback fails', () => {
+    const original: Document = {
+      ...docWith([
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 1, y: 0, z: 0 },
+        { id: 'c', x: 9, y: 9, z: 9 },
+        { id: 'd', x: 9, y: 9, z: 9 },
+      ]),
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+    const recompute: RecomputeEntity = () => ({
+      ok: true,
+      value: {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'b',
+        to: { x: 9, y: 9, z: 9 },
+        collision: COLLISION_MODES.MERGE,
+      },
+    });
+
+    expect(expectError(propagateChange(original, ['a'], recompute)).code).toBe(
+      DOMAIN_ERROR_CODES.AMBIGUOUS_MERGE,
+    );
+    expect(original.points.map((point) => point.x)).toEqual([0, 1, 9, 9]);
+  });
+});
+
+describe('executeCommand propagation', () => {
+  it('requires a propagation handler and leaves document and history untouched', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 'b', dependsOn: 'a' },
+        { entityId: 'c', dependsOn: 'b' },
+      ],
+    };
+    const history = expectOk(createHistory());
+
+    const error = expectError(
+      executeCommand(original, history, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'a',
+        to: { x: 5, y: 0, z: 0 },
+      }),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.PROPAGATION_REQUIRED);
+    expect(error.relatedIds).toEqual(['b', 'c']);
+    expect(original.points.map((point) => point.x)).toEqual([0, 0, 0]);
+    expect(history).toEqual({ past: [], future: [], limit: 100 });
+  });
+
+  it('applies base command and propagation in one atomic history step', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 'b', dependsOn: 'a' },
+        { entityId: 'c', dependsOn: 'b' },
+      ],
+    };
+    const history = expectOk(createHistory());
+    const seen: EntityId[] = [];
+    const propagate = shiftX(seen);
+
+    const executed = expectOk(
+      executeCommand(
+        original,
+        history,
+        {
+          type: COMMAND_TYPES.MOVE_POINT,
+          pointId: 'a',
+          to: { x: 5, y: 0, z: 0 },
+        },
+        { propagate },
+      ),
+    );
+
+    expect(seen).toEqual(['b', 'c']);
+    expect(executed.document.points.map((point) => [point.id, point.x])).toEqual([
+      ['a', 5],
+      ['b', 1],
+      ['c', 1],
+    ]);
+    expect(executed.history.past).toHaveLength(1);
+    expect(executed.history.past[0]?.type).toBe(COMMAND_TYPES.BATCH);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(executed.document);
+    expect(redone.history.past).toHaveLength(1);
+    expect(redone.history.future).toEqual([]);
+  });
+
+  it('propagates only source dependents on merge and excludes target dependents', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'source', x: 0, y: 0, z: 0 },
+        { id: 'target', x: 2, y: 0, z: 0 },
+        { id: 's1', x: 0, y: 0, z: 0 },
+        { id: 's2', x: 0, y: 0, z: 0 },
+        { id: 't1', x: 0, y: 0, z: 0 },
+      ],
+      dependencies: [
+        { entityId: 's1', dependsOn: 'source' },
+        { entityId: 's2', dependsOn: 's1' },
+        { entityId: 't1', dependsOn: 'target' },
+      ],
+    };
+    const history = expectOk(createHistory());
+    const seen: EntityId[] = [];
+    const propagate = shiftX(seen);
+
+    const error = expectError(
+      executeCommand(original, history, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 2, y: 0, z: 0 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.PROPAGATION_REQUIRED);
+    expect(error.relatedIds).toEqual(['s1', 's2']);
+
+    const executed = expectOk(
+      executeCommand(
+        original,
+        history,
+        {
+          type: COMMAND_TYPES.MOVE_POINT,
+          pointId: 'source',
+          to: { x: 2, y: 0, z: 0 },
+          collision: COLLISION_MODES.MERGE,
+        },
+        { propagate },
+      ),
+    );
+
+    expect(seen).toEqual(['s1', 's2']);
+    expect(executed.document.points.map((point) => [point.id, point.x])).toEqual([
+      ['target', 2],
+      ['s1', 1],
+      ['s2', 1],
+      ['t1', 0],
+    ]);
+    expect(executed.document.dependencies).toEqual([
+      { entityId: 's1', dependsOn: 'target' },
+      { entityId: 's2', dependsOn: 's1' },
+      { entityId: 't1', dependsOn: 'target' },
+    ]);
+    expect(executed.history.past).toHaveLength(1);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(executed.document);
+  });
+
+  it('propagates each batch subcommand in sequence and combines inverses atomically', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+      ],
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+    const history = expectOk(createHistory());
+    const command: Command = {
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        {
+          type: COMMAND_TYPES.MOVE_POINT,
+          pointId: 'a',
+          to: { x: 3, y: 0, z: 0 },
+        },
+        { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'c', x: 9, y: 0, z: 0 } },
+      ],
+    };
+    const seen: EntityId[] = [];
+    const propagate = shiftX(seen);
+
+    const missingHandler = expectError(executeCommand(original, history, command));
+    expect(missingHandler.code).toBe(DOMAIN_ERROR_CODES.PROPAGATION_REQUIRED);
+    expect(missingHandler.relatedIds).toEqual(['b']);
+    expect(original.points.map((point) => point.x)).toEqual([0, 0]);
+    expect(history.past).toEqual([]);
+
+    const executed = expectOk(executeCommand(original, history, command, { propagate }));
+    expect(seen).toEqual(['b']);
+    expect(executed.document.points.map((point) => [point.id, point.x])).toEqual([
+      ['a', 3],
+      ['b', 1],
+      ['c', 9],
+    ]);
+    expect(executed.history.past).toHaveLength(1);
+    expect(executed.history.past[0]?.type).toBe(COMMAND_TYPES.BATCH);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(executed.document);
+  });
+
+  it('aborts a propagated batch atomically when a later subcommand fails', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+        { id: 'c', x: 9, y: 9, z: 9 },
+      ],
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+    const history = expectOk(createHistory());
+    const propagate = shiftX();
+
+    const error = expectError(
+      executeCommand(
+        original,
+        history,
+        {
+          type: COMMAND_TYPES.BATCH,
+          commands: [
+            { type: COMMAND_TYPES.MOVE_POINT, pointId: 'a', to: { x: 5, y: 0, z: 0 } },
+            { type: COMMAND_TYPES.CREATE_POINT, point: { id: 'a', x: 1, y: 0, z: 0 } },
+          ],
+        },
+        { propagate },
+      ),
+    );
+
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.DUPLICATE_ID);
+    expect(original.points.map((point) => point.x)).toEqual([0, 0, 9]);
+    expect(history.past).toEqual([]);
+  });
+
+  it('trims propagated history entries atomically by history limit', () => {
+    const original: Document = {
+      schemaVersion: SCHEMA_VERSION,
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 0, y: 0, z: 0 },
+      ],
+      dependencies: [{ entityId: 'b', dependsOn: 'a' }],
+    };
+    const history = expectOk(createHistory(1));
+    const propagate = shiftX();
+
+    const first = expectOk(
+      executeCommand(
+        original,
+        history,
+        { type: COMMAND_TYPES.MOVE_POINT, pointId: 'a', to: { x: 1, y: 0, z: 0 } },
+        { propagate },
+      ),
+    );
+    const second = expectOk(
+      executeCommand(
+        first.document,
+        first.history,
+        { type: COMMAND_TYPES.MOVE_POINT, pointId: 'a', to: { x: 2, y: 0, z: 0 } },
+        { propagate },
+      ),
+    );
+
+    expect(second.history.past).toHaveLength(1);
+    const undone = expectOk(undo(second.document, second.history));
+    expect(undone.document).toEqual(first.document);
+    expect(expectError(undo(undone.document, undone.history)).code).toBe(
+      DOMAIN_ERROR_CODES.INVALID_COMMAND,
+    );
   });
 });
