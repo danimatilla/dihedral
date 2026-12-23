@@ -1,6 +1,6 @@
 # SPEC 04 — Fase 3: dependencias (dominio)
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** SPEC 03
 > **Date:** 2026-12-22
 > **Objective:** Ampliar el dominio con un documento v2 que registre dependencias entre entidades, impida ciclos, propague cambios en orden topológico y borre o reasigne dependientes de forma atómica y reversible.
@@ -212,27 +212,27 @@ Convenciones y semántica:
 
 ## Criterios de aceptación
 
-- [ ] `src/domain/dependencies.ts` exporta `DependencyEdge`, `DEPENDENCY_DELETE_POLICIES`, `DependencyDeletePolicy`, `DependencyGraph`, `buildDependencyGraph`, `findDependencyCycle`, `getTransitiveDependents` y `getPropagationOrder`.
-- [ ] `findDependencyCycle` devuelve `null` para un DAG, la ruta del ciclo para ciclos directos e indirectos y `[id]` para una auto-dependencia.
-- [ ] `getPropagationOrder` devuelve los dependientes transitivos (excluyendo los IDs modificados) en orden topológico con desempate lexicográfico por ID.
-- [ ] `SCHEMA_VERSION` vale 2; `DocumentV2` tiene `schemaVersion: 2`, `points` y `dependencies`; `createEmptyDocument()` devuelve v2 con `dependencies: []`.
-- [ ] `parseDocument` acepta v2 válido y devuelve `INVALID_DOCUMENT` para v1, versión desconocida, campos faltantes o extra, IDs de punto duplicados, coordenadas no finitas, aristas con extremo inexistente, auto-dependencia, arista duplicada o ciclo.
-- [ ] `serializeDocument`/`parseDocument` hacen round-trip preservando el orden de `points` y el orden de `dependencies`.
-- [ ] `migrateDocument` convierte v1 válido en v2 con `dependencies: []`, acepta v2 válido y rechaza v1 inválido o versión desconocida con error tipado.
-- [ ] `set-dependencies` añade o reemplaza el bloque de dependencias directas de una entidad, valida extremos existentes, rechaza duplicados con `INVALID_COMMAND`, auto-dependencias y ciclos con `DEPENDENCY_CYCLE` y `relatedIds`, rechaza listas idénticas con `NO_OP_COMMAND`, valida `index` opcional y su inverso restaura el documento exacto.
-- [ ] `delete-entity` con `reject` (por defecto) falla con `HAS_DEPENDENTS` y `relatedIds` con todos los dependientes transitivos sin modificar documento ni historial.
-- [ ] `delete-entity` con `cascade` elimina la raíz y sus dependientes transitivos y todas las aristas incidentes, preserva el orden de los puntos supervivientes y su único inverso restaura exactamente puntos y dependencias.
-- [ ] `delete-point` ya no existe como comando; los tests de F2 usan `delete-entity`.
-- [ ] `move-point` con `collision: 'merge'` reasigna aristas de `source` a `target`, deduplica, elimina las aristas propias de `source` y su inverso restaura el documento exacto; si `target` depende de `source`, falla con `DEPENDENCY_CYCLE`; un destino con varios ocupantes sigue fallando con `AMBIGUOUS_MERGE`.
-- [ ] Un `move-point` con `collision: 'merge'` a un destino libre se comporta como movimiento normal y no modifica dependencias.
-- [ ] `batch` exige una lista no vacía de comandos primitivos, rechaza batches anidados, aplica todo o nada, devuelve un inverso plano en orden inverso y cuenta como una sola entrada de historial.
-- [ ] `propagateChange` invoca el callback en orden topológico, omite resultados `null`, aborta con error tipado sin mutar la entrada si el callback o la aplicación fallan, y devuelve documento actualizado e inverso (`null` si nada cambió).
-- [ ] `executeCommand` devuelve `PROPAGATION_REQUIRED` con `relatedIds` cuando hay dependientes afectados y no se aporta handler; documento e historial quedan intactos.
-- [ ] `executeCommand` con handler aplica el comando base y las actualizaciones de dependientes y guarda un único inverso; un `undo` restaura todo el documento y un `redo` lo reaplica completo.
-- [ ] Los cambios propagados, merges y cascadas encadenan `undo`/`redo` y el recorte por límite de historial sin perder atomicidad.
-- [ ] Los errores esperados se devuelven como `DomainResult` con `ok: false` (sin excepciones) y no se mutan documento, comando ni historial de entrada.
-- [ ] Los tests nuevos y actualizados de `src/domain/dependencies.test.ts`, `src/domain/document.test.ts` y `src/domain/document-schema.test.ts` cubren ciclos, orden topológico, cascada, reasignación en merge, atomicidad de `batch`, propagación y migración v1→v2.
-- [ ] `src/domain/` no importa React, Three.js, Zustand, DOM ni APIs de Tauri; `package.json` no gana dependencias; `npm run check` pasa.
+- [x] `src/domain/dependencies.ts` exporta `DependencyEdge`, `DEPENDENCY_DELETE_POLICIES`, `DependencyDeletePolicy`, `DependencyGraph`, `buildDependencyGraph`, `findDependencyCycle`, `getTransitiveDependents` y `getPropagationOrder`.
+- [x] `findDependencyCycle` devuelve `null` para un DAG, la ruta del ciclo para ciclos directos e indirectos y `[id]` para una auto-dependencia.
+- [x] `getPropagationOrder` devuelve los dependientes transitivos (excluyendo los IDs modificados) en orden topológico con desempate lexicográfico por ID.
+- [x] `SCHEMA_VERSION` vale 2; `DocumentV2` tiene `schemaVersion: 2`, `points` y `dependencies`; `createEmptyDocument()` devuelve v2 con `dependencies: []`.
+- [x] `parseDocument` acepta v2 válido y devuelve `INVALID_DOCUMENT` para v1, versión desconocida, campos faltantes o extra, IDs de punto duplicados, coordenadas no finitas, aristas con extremo inexistente, auto-dependencia, arista duplicada o ciclo.
+- [x] `serializeDocument`/`parseDocument` hacen round-trip preservando el orden de `points` y el orden de `dependencies`.
+- [x] `migrateDocument` convierte v1 válido en v2 con `dependencies: []`, acepta v2 válido y rechaza v1 inválido o versión desconocida con error tipado.
+- [x] `set-dependencies` añade o reemplaza el bloque de dependencias directas de una entidad, valida extremos existentes, rechaza duplicados con `INVALID_COMMAND`, auto-dependencias y ciclos con `DEPENDENCY_CYCLE` y `relatedIds`, rechaza listas idénticas con `NO_OP_COMMAND`, valida `index` opcional y su inverso restaura el documento exacto.
+- [x] `delete-entity` con `reject` (por defecto) falla con `HAS_DEPENDENTS` y `relatedIds` con todos los dependientes transitivos sin modificar documento ni historial.
+- [x] `delete-entity` con `cascade` elimina la raíz y sus dependientes transitivos y todas las aristas incidentes, preserva el orden de los puntos supervivientes y su único inverso restaura exactamente puntos y dependencias.
+- [x] `delete-point` ya no existe como comando; los tests de F2 usan `delete-entity`.
+- [x] `move-point` con `collision: 'merge'` reasigna aristas de `source` a `target`, deduplica, elimina las aristas propias de `source` y su inverso restaura el documento exacto; si `target` depende de `source`, falla con `DEPENDENCY_CYCLE`; un destino con varios ocupantes sigue fallando con `AMBIGUOUS_MERGE`.
+- [x] Un `move-point` con `collision: 'merge'` a un destino libre se comporta como movimiento normal y no modifica dependencias.
+- [x] `batch` exige una lista no vacía de comandos primitivos, rechaza batches anidados, aplica todo o nada, devuelve un inverso plano en orden inverso y cuenta como una sola entrada de historial.
+- [x] `propagateChange` invoca el callback en orden topológico, omite resultados `null`, aborta con error tipado sin mutar la entrada si el callback o la aplicación fallan, y devuelve documento actualizado e inverso (`null` si nada cambió).
+- [x] `executeCommand` devuelve `PROPAGATION_REQUIRED` con `relatedIds` cuando hay dependientes afectados y no se aporta handler; documento e historial quedan intactos.
+- [x] `executeCommand` con handler aplica el comando base y las actualizaciones de dependientes y guarda un único inverso; un `undo` restaura todo el documento y un `redo` lo reaplica completo.
+- [x] Los cambios propagados, merges y cascadas encadenan `undo`/`redo` y el recorte por límite de historial sin perder atomicidad.
+- [x] Los errores esperados se devuelven como `DomainResult` con `ok: false` (sin excepciones) y no se mutan documento, comando ni historial de entrada.
+- [x] Los tests nuevos y actualizados de `src/domain/dependencies.test.ts`, `src/domain/document.test.ts` y `src/domain/document-schema.test.ts` cubren ciclos, orden topológico, cascada, reasignación en merge, atomicidad de `batch`, propagación y migración v1→v2.
+- [x] `src/domain/` no importa React, Three.js, Zustand, DOM ni APIs de Tauri; `package.json` no gana dependencias; `npm run check` pasa.
 
 ## Decisiones tomadas y descartadas
 
