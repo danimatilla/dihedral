@@ -1,5 +1,20 @@
 ﻿@import 'tailwindcss';
 
+@theme {
+  --color-paper-bg: #f6f1e7;
+  --color-paper-grid: #ddd5c4;
+  --color-paper-grid-major: #c4b9a3;
+  --color-ink: #1f2933;
+  --color-ink-muted: #5b6672;
+  --color-ground-line: #1e3a5f;
+  --color-reference-axis: #8a5a2b;
+  --color-projection-horizontal: #c2410c;
+  --color-projection-vertical: #1d4ed8;
+  --color-surface: #fffdf7;
+  --color-border: #c4b9a3;
+  --color-focus: #1d4ed8;
+}
+
 :root {
   font-family:
     system-ui,
