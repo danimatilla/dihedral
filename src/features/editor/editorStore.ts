@@ -77,8 +77,7 @@ export function createEditorStore(): UseBoundStore<StoreApi<EditorStoreState>> {
       set({ activeDrawer: null });
     },
 
-    pan: (dx, dy) =>
-      set((state) => ({ viewport: panBy(state.viewport, dx, dy) })),
+    pan: (dx, dy) => set((state) => ({ viewport: panBy(state.viewport, dx, dy) })),
 
     zoomAt: (anchor, factor) =>
       set((state) => ({ viewport: zoomAtTransform(state.viewport, anchor, factor) })),

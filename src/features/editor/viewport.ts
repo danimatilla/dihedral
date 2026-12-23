@@ -103,7 +103,12 @@ export function fitBounds(
   size: CanvasSize,
   paddingPx = FIT_PADDING_PX,
 ): ViewportTransform {
-  if (!isFiniteNumber(size.width) || !isFiniteNumber(size.height) || size.width <= 0 || size.height <= 0) {
+  if (
+    !isFiniteNumber(size.width) ||
+    !isFiniteNumber(size.height) ||
+    size.width <= 0 ||
+    size.height <= 0
+  ) {
     return { zoom: 1, panX: 0, panY: 0 };
   }
 
@@ -116,7 +121,10 @@ export function fitBounds(
   const availableHeight = Math.max(1, size.height - paddingPx * 2);
 
   const zoom = clampZoom(
-    Math.min(availableWidth / (worldWidth * BASE_PIXELS_PER_UNIT), availableHeight / (worldHeight * BASE_PIXELS_PER_UNIT)),
+    Math.min(
+      availableWidth / (worldWidth * BASE_PIXELS_PER_UNIT),
+      availableHeight / (worldHeight * BASE_PIXELS_PER_UNIT),
+    ),
   );
   const s = zoom * BASE_PIXELS_PER_UNIT;
 
@@ -130,20 +138,6 @@ export function fitBounds(
   };
 }
 
-function visibleRange(min: number, max: number, step: number): number[] {
-  const start = Math.floor(min / step) * step;
-  const end = Math.ceil(max / step) * step;
-  const values: number[] = [];
-  for (let value = start; value <= end + step / 2; value += step) {
-    // Avoid floating drift for integer steps.
-    const normalized = Math.round(value / step) * step;
-    if (normalized >= min - 1e-6 && normalized <= max + 1e-6) {
-      values.push(normalized);
-    }
-  }
-  return values;
-}
-
 function buildLines(
   worldMin: number,
   worldMax: number,
@@ -151,34 +145,31 @@ function buildLines(
   includeMinor: boolean,
 ): GridLine[] {
   const lines: GridLine[] = [];
-  const majorStep = 5;
-  const minorStep = 1;
+  const step = includeMinor ? 1 : 5;
+  const start = Math.floor(worldMin / step) * step;
+  const end = Math.ceil(worldMax / step) * step;
 
-  if (includeMinor) {
-    for (const world of visibleRange(worldMin, worldMax, minorStep)) {
-      if (world % majorStep === 0) {
-        continue;
-      }
-      lines.push({ position: mapToScreen(world), major: false });
+  for (let world = start; world <= end; world += step) {
+    const normalized = Math.round(world / step) * step;
+    if (normalized < worldMin - 1e-6 || normalized > worldMax + 1e-6) {
+      continue;
     }
+    lines.push({
+      position: mapToScreen(normalized),
+      major: normalized % 5 === 0,
+    });
   }
 
-  for (const world of visibleRange(worldMin, worldMax, majorStep)) {
-    lines.push({ position: mapToScreen(world), major: true });
-  }
-
-  // Deduplicate by position+major (can happen on tiny ranges).
-  const seen = new Set<string>();
-  return lines.filter((line) => {
-    const key = `${line.major}:${line.position}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return lines;
 }
 
 export function getVisibleGridLines(viewport: ViewportTransform, size: CanvasSize): VisibleGrid {
-  if (!isFiniteNumber(size.width) || !isFiniteNumber(size.height) || size.width <= 0 || size.height <= 0) {
+  if (
+    !isFiniteNumber(size.width) ||
+    !isFiniteNumber(size.height) ||
+    size.width <= 0 ||
+    size.height <= 0
+  ) {
     return { vertical: [], horizontal: [] };
   }
 
@@ -194,7 +185,12 @@ export function getVisibleGridLines(viewport: ViewportTransform, size: CanvasSiz
   const includeMinor = s >= MIN_MINOR_GRID_SPACING_PX;
 
   return {
-    vertical: buildLines(worldMinX, worldMaxX, (worldX) => worldToScreen({ x: worldX, y: 0 }, viewport).x, includeMinor),
+    vertical: buildLines(
+      worldMinX,
+      worldMaxX,
+      (worldX) => worldToScreen({ x: worldX, y: 0 }, viewport).x,
+      includeMinor,
+    ),
     horizontal: buildLines(
       worldMinY,
       worldMaxY,

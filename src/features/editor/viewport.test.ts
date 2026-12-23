@@ -127,7 +127,9 @@ describe('getVisibleGridLines', () => {
     expect(BASE_PIXELS_PER_UNIT).toBe(40);
     expect(grid.vertical.some((line) => !line.major)).toBe(true);
     expect(grid.vertical.filter((line) => line.major).map((line) => line.position)).toContain(100); // x=0
-    expect(grid.horizontal.filter((line) => line.major).map((line) => line.position)).toContain(100); // y=0
+    expect(grid.horizontal.filter((line) => line.major).map((line) => line.position)).toContain(
+      100,
+    ); // y=0
 
     const verticalWorldPositions = grid.vertical
       .map((line) => Math.round((line.position - 100) / 40))
