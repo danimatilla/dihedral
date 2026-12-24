@@ -1,17 +1,33 @@
-﻿import { useEditorStore } from '../features/editor/editorStore';
+﻿import { useEffect } from 'react';
+import { Dialog } from 'radix-ui';
+import { useEditorStore } from '../features/editor/editorStore';
 import { InspectorPanel } from '../features/editor/InspectorPanel';
 import { EXAMPLE_DOCUMENT } from '../features/editor/exampleDocument';
 import { PaperCanvas } from '../features/editor/PaperCanvas';
 import { buildPaperScene, getSceneBounds } from '../features/editor/paperScene';
 import { ToolRail } from '../features/editor/ToolRail';
 import { Preview3DPanel } from '../features/preview3d/Preview3DPanel';
+import { useMediaQuery } from './useMediaQuery';
+import type { PanelId } from '../features/editor/editorStore';
 
 const SCENE = buildPaperScene(EXAMPLE_DOCUMENT);
 const SCENE_BOUNDS = getSceneBounds(SCENE);
+const BUTTON_CLASS =
+  'rounded border border-border bg-paper-bg px-2 py-1 text-sm text-ink hover:border-focus focus-visible:outline-2 focus-visible:outline-focus';
+const TITLE_CLASS = 'text-sm font-semibold text-ink';
 
 function App() {
+  const isNarrow = useMediaQuery('(max-width: 1023px)');
   const zoom = useEditorStore((state) => state.viewport.zoom);
   const desktopPanels = useEditorStore((state) => state.desktopPanels);
+  const activeDrawer = useEditorStore((state) => state.activeDrawer);
+
+  useEffect(() => {
+    useEditorStore.getState().setIsNarrow(isNarrow);
+  }, [isNarrow]);
+
+  const isPanelOpen = (panel: PanelId) =>
+    isNarrow ? activeDrawer === panel : desktopPanels[panel];
 
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-paper-bg text-ink">
@@ -24,7 +40,7 @@ function App() {
               useEditorStore.getState().fitView(SCENE_BOUNDS);
             }
           }}
-          className="rounded border border-border bg-paper-bg px-2 py-1 text-sm text-ink hover:border-focus focus-visible:outline-2 focus-visible:outline-focus"
+          className={BUTTON_CLASS}
         >
           Ajustar vista
         </button>
@@ -34,33 +50,69 @@ function App() {
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
-            aria-pressed={desktopPanels.inspector}
+            aria-pressed={isPanelOpen('inspector')}
             onClick={() => useEditorStore.getState().togglePanel('inspector')}
-            className="rounded border border-border bg-paper-bg px-2 py-1 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus"
+            className={BUTTON_CLASS}
           >
             Inspector
           </button>
           <button
             type="button"
-            aria-pressed={desktopPanels.preview3d}
+            aria-pressed={isPanelOpen('preview3d')}
             onClick={() => useEditorStore.getState().togglePanel('preview3d')}
-            className="rounded border border-border bg-paper-bg px-2 py-1 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus"
+            className={BUTTON_CLASS}
           >
             Vista 3D
           </button>
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <ToolRail />
         <main className="min-w-0 flex-1">
           <PaperCanvas scene={SCENE} />
         </main>
-        <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-border">
-          {desktopPanels.inspector && <InspectorPanel />}
-          {desktopPanels.preview3d && <Preview3DPanel />}
-        </aside>
+        {!isNarrow && (
+          <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-border">
+            {desktopPanels.inspector && <InspectorPanel />}
+            {desktopPanels.preview3d && <Preview3DPanel />}
+          </aside>
+        )}
       </div>
+
+      {isNarrow && (
+        <Dialog.Root
+          open={activeDrawer !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              useEditorStore.getState().closeDrawer();
+            }
+          }}
+        >
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/30" />
+            <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-80 max-w-[85vw] flex-col overflow-y-auto border-l border-border bg-surface p-4 shadow-lg">
+              <div className="flex justify-end">
+                <Dialog.Close asChild>
+                  <button type="button" className={BUTTON_CLASS}>
+                    Cerrar
+                  </button>
+                </Dialog.Close>
+              </div>
+              {activeDrawer === 'inspector' && (
+                <InspectorPanel
+                  title={<Dialog.Title className={TITLE_CLASS}>Inspector</Dialog.Title>}
+                />
+              )}
+              {activeDrawer === 'preview3d' && (
+                <Preview3DPanel
+                  title={<Dialog.Title className={TITLE_CLASS}>Vista 3D</Dialog.Title>}
+                />
+              )}
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
     </div>
   );
 }

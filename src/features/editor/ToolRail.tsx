@@ -12,7 +12,7 @@ export function ToolRail() {
           type="button"
           disabled
           title={`${tool} (próximamente)`}
-          className="rounded border border-border bg-paper-bg px-3 py-2 text-sm text-ink-muted disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-w-0 flex-1 rounded border border-border bg-paper-bg px-2 py-1.5 text-xs text-ink-muted disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none sm:px-3 sm:py-2 sm:text-sm"
         >
           {tool}
         </button>

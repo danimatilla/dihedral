@@ -1,4 +1,5 @@
 ﻿dist/
 coverage/
+.playwright-mcp/
 package-lock.json
 *.md

@@ -1,6 +1,6 @@
 ﻿// @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEditorStore } from '../features/editor/editorStore';
 import App from './App';
@@ -20,18 +20,36 @@ class ResizeObserverStub {
   disconnect(): void {}
 }
 
+const mediaListeners = new Set<() => void>();
+let narrowMedia = false;
+
+function setNarrowMedia(narrow: boolean): void {
+  narrowMedia = narrow;
+  for (const listener of mediaListeners) {
+    listener();
+  }
+}
+
 beforeEach(() => {
+  mediaListeners.clear();
+  narrowMedia = false;
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   vi.stubGlobal(
     'matchMedia',
     vi.fn().mockImplementation((query: string) => ({
-      matches: false,
+      get matches() {
+        return query === '(max-width: 1023px)' && narrowMedia;
+      },
       media: query,
       onchange: null,
       addListener: vi.fn(),
       removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
+      addEventListener: (_type: string, listener: () => void) => {
+        mediaListeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: () => void) => {
+        mediaListeners.delete(listener);
+      },
       dispatchEvent: vi.fn(),
     })),
   );
@@ -58,6 +76,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Ajustar vista' })).toBeInTheDocument();
     expect(screen.getByTestId('zoom-readout')).toHaveTextContent('210 %');
     expect(screen.getByTestId('paper-canvas')).toHaveAttribute('data-ready', 'true');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     for (const tool of ['Punto', 'Recta', 'Segmento', 'Plano']) {
       expect(screen.getByRole('button', { name: tool })).toBeDisabled();
@@ -88,5 +107,69 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ajustar vista' }));
     expect(useEditorStore.getState().viewport.panX).toBeCloseTo(400);
     expect(useEditorStore.getState().viewport.panY).toBeCloseTo(300);
+  });
+
+  it('opens exclusive drawers in narrow mode and closes them with Cerrar, Escape and outside click', async () => {
+    setNarrowMedia(true);
+    render(<App />);
+
+    expect(useEditorStore.getState().isNarrow).toBe(true);
+    expect(screen.getByTestId('paper-canvas')).toHaveAttribute('data-ready', 'true');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin selección')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspector' }));
+    expect(screen.getByRole('dialog', { name: 'Inspector' })).toBeInTheDocument();
+    expect(screen.getByText('Sin selección')).toBeInTheDocument();
+    expect(screen.getByText('Inspector', { selector: 'button' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(useEditorStore.getState().activeDrawer).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vista 3D' }));
+    expect(screen.getByRole('dialog', { name: 'Vista 3D' })).toBeInTheDocument();
+    expect(screen.getByText('La vista 3D con plegado llegará en la Fase 11.')).toBeInTheDocument();
+    expect(screen.queryByText('Sin selección')).not.toBeInTheDocument();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.pointerDown(document.body, { button: 0 });
+    fireEvent.click(document.body, { button: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(useEditorStore.getState().activeDrawer).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vista 3D' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(useEditorStore.getState().activeDrawer).toBeNull();
+    expect(useEditorStore.getState().desktopPanels).toEqual({ inspector: true, preview3d: true });
+  });
+
+  it('closes the active drawer when switching layout modes and preserves desktop panels', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Inspector' }));
+
+    act(() => {
+      setNarrowMedia(true);
+    });
+    expect(useEditorStore.getState().isNarrow).toBe(true);
+    expect(useEditorStore.getState().activeDrawer).toBeNull();
+    expect(useEditorStore.getState().desktopPanels).toEqual({ inspector: false, preview3d: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspector' }));
+    expect(screen.getByRole('dialog', { name: 'Inspector' })).toBeInTheDocument();
+
+    act(() => {
+      setNarrowMedia(false);
+    });
+    expect(useEditorStore.getState().isNarrow).toBe(false);
+    expect(useEditorStore.getState().activeDrawer).toBeNull();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin selección')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Vista 3D' })).toBeInTheDocument();
   });
 });
