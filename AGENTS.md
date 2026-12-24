@@ -22,10 +22,11 @@ npm run lint         # ESLint + Prettier check
 npm run format       # Prettier write
 npm run test         # Vitest (run once)
 npm run test:watch   # Vitest (watch)
+npm run test:e2e     # Playwright (Chromium, Firefox y WebKit) contra vite preview
 npm run check        # lint + typecheck + test + build
 ```
 
-Antes de dar un cambio por terminado, ejecutar `npm run check` (o los comandos relevantes si el tooling aún no cubre todo).
+Antes de dar un cambio por terminado, ejecutar `npm run check` (o los comandos relevantes si el tooling aún no cubre todo). Para `npm run test:e2e` hay que instalar los navegadores de Playwright en local con `npx playwright install chromium firefox webkit` (en CI, `npx playwright install --with-deps chromium firefox webkit`).
 
 ## Flujo de trabajo
 
@@ -34,7 +35,7 @@ Antes de dar un cambio por terminado, ejecutar `npm run check` (o los comandos r
 - Conventional Commits en inglés: `type(scope): summary`. Scopes: `domain`, `editor`, `preview3d`, `files`, `platform`, `ui`, `tauri`, `docs`, `deps`, `ci`.
 - Merges híbridos: squash en `feature/* -> develop`; merge commit en `release/* -> main` y back-merges `main -> develop`; merge commit en hotfixes.
 - PRs pequeños (< 400 líneas orientativo), con descripción (qué/por qué/cómo se probó) y checklist (tests, lint, build, docs).
-- CI activa en GitHub Actions (`.github/workflows/ci.yml`): checks `lint`, `typecheck`, `test`, `build` en PRs y pushes a `develop`/`main`. La protección de ramas exige estos checks en `develop` y `main` (configurada en GitHub).
+- CI activa en GitHub Actions (`.github/workflows/ci.yml`): checks `lint`, `typecheck`, `test`, `build` y job separado `e2e` (smoke en Chromium, Firefox y WebKit) en PRs y pushes a `develop`/`main`. La protección de ramas exige `lint`, `typecheck`, `test` y `build` en `develop` y `main`; `e2e` se añadirá como check requerido tras el merge de F4 (configuración en GitHub).
 - Labels automáticos en PRs (`.github/workflows/labels.yml`): `type:*` desde el prefijo del título y `area:*` desde `.github/labeler.yml`.
 - Skill de apoyo: skill global `git-flow` y comandos globales `/feature`, `/release`, `/hotfix`.
 - Detalle completo en [docs/WORKFLOW.md](./docs/WORKFLOW.md).

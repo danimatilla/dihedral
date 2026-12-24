@@ -2,7 +2,7 @@
 
 Flujo de Git para Dihedral: **git-flow completo**, desarrollador único, GitHub, merges híbridos y `develop` como rama predeterminada.
 
-> **Estado:** CI de Fase 0 activa en GitHub Actions (`.github/workflows/ci.yml`). Los checks `lint`, `typecheck`, `test` y `build` están exigidos en la protección de ramas de GitHub de `develop` y `main`.
+> **Estado:** CI de Fase 0 y Fase 4 activa en GitHub Actions (`.github/workflows/ci.yml`): checks `lint`, `typecheck`, `test`, `build` y job separado `e2e`. Los checks `lint`, `typecheck`, `test` y `build` están exigidos en la protección de ramas de GitHub de `develop` y `main`; el check `e2e` se configurará como requerido tras el merge de F4 (fuera del repositorio).
 
 ## Ramas
 
@@ -136,7 +136,7 @@ Los labels deben existir en GitHub antes de que el workflow pueda aplicarlos. El
 - 0 aprobaciones requeridas (modo desarrollador único).
 - Requiere historial lineal.
 - No permite force push ni borrado.
-- Checks requeridos: `lint`, `typecheck`, `test`, `build` (configurados en la protección de ramas de GitHub).
+- Checks requeridos: `lint`, `typecheck`, `test`, `build` (configurados en la protección de ramas de GitHub); `e2e` pendiente de exigir tras el merge de F4.
 
 ### `main`
 
@@ -144,7 +144,7 @@ Los labels deben existir en GitHub antes de que el workflow pueda aplicarlos. El
 - Convención: solo PRs desde `release/*` o `hotfix/*` (la restricción por patrón de rama se revisará cuando haya CI/rulesets avanzados).
 - No requiere historial lineal, porque usa merge commits.
 - No permite force push ni borrado.
-- Checks requeridos: `lint`, `typecheck`, `test`, `build` (configurados en la protección de ramas de GitHub).
+- Checks requeridos: `lint`, `typecheck`, `test`, `build` (configurados en la protección de ramas de GitHub); `e2e` pendiente de exigir tras el merge de F4.
 
 ### Tags
 
@@ -152,21 +152,22 @@ Los labels deben existir en GitHub antes de que el workflow pueda aplicarlos. El
 
 ## CI
 
-Configurada en `.github/workflows/ci.yml` (Fase 0 activa).
+Configurada en `.github/workflows/ci.yml` (Fase 0 y Fase 4 activas).
 
 - **Triggers:** `pull_request` y `push` a `develop` y `main`.
-- **Jobs (checks):** `lint`, `typecheck`, `test`, `build` (separados, en paralelo).
+- **Jobs (checks):** `lint`, `typecheck`, `test`, `build` y `e2e` (separados, en paralelo).
 - **Node:** versión de `.nvmrc` (`node-version-file`), con caché de npm.
 - **Instalación:** `npm ci`.
+- **E2E (`e2e`, Fase 4):** instala los tres navegadores con `npx playwright install --with-deps chromium firefox webkit`, ejecuta `npm run test:e2e` contra el build servido por `vite preview` y sube `playwright-report/` como artefacto cuando falla. En local, instalar primero los navegadores con `npx playwright install chromium firefox webkit`.
 
 La CI crece con el proyecto:
 
-- **Fase 0 (actual):** `lint`, `typecheck`, `test` y `build` web en cada PR/push a `develop` y `main`.
-- **Fase 4:** smoke E2E en Chromium, Firefox y WebKit para los flujos con UI.
+- **Fase 0:** `lint`, `typecheck`, `test` y `build` web en cada PR/push a `develop` y `main`.
+- **Fase 4 (actual):** smoke E2E en Chromium, Firefox y WebKit para los flujos con UI (job `e2e`).
 - **Fase 14:** build y artefactos de Tauri en Windows, macOS y Linux.
 - **Fase 16:** artefactos de release en tags `v*`.
 
-Los checks `lint`, `typecheck`, `test` y `build` están exigidos en `develop` y `main` (`strict: false`, configurados con la API de GitHub).
+Los checks `lint`, `typecheck`, `test` y `build` están exigidos en `develop` y `main` (`strict: false`, configurados con la API de GitHub). Añadir `e2e` como check requerido en la protección de ramas queda fuera del repositorio y se hace tras el merge de F4.
 
 ## Flujo diario (feature)
 
