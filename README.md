@@ -59,6 +59,17 @@ npm run build        # typecheck + build web
 npm run check        # lint + typecheck + test + build
 ```
 
+### Tests end-to-end
+
+`npm run test:e2e` compila la aplicación y ejecuta el smoke de Playwright contra `vite preview` (puerto 4173) en Chromium, Firefox y WebKit. Antes de la primera ejecución en local, instala los navegadores:
+
+```bash
+npx playwright install chromium firefox webkit
+npm run test:e2e
+```
+
+En CI, el job `e2e` de `.github/workflows/ci.yml` instala los navegadores con `--with-deps` y sube `playwright-report/` como artefacto si falla. `npm run check` no incluye E2E para mantenerse rápido en local.
+
 > La versión de escritorio (Tauri) llegará en una fase posterior.
 
 ## Privacidad
