@@ -8,7 +8,7 @@ Instrucciones para agentes que trabajen en este repositorio.
 - **Estado:** MVP en planificación; todavía no hay código de aplicación.
 - **Objetivo del MVP:** editor libre de fundamentos (punto, recta, plano), con vista 3D sincronizada y persistencia local.
 - **Plataformas:** web y escritorio en el MVP. Base preparada para otras plataformas (móvil/tablet) sin empaquetado ni UI táctil específica en el MVP.
-- **Idioma:** código, identificadores, comentarios técnicos y mensajes de commit en inglés. Interfaz de usuario y documentación en español.
+- **Idioma:** código, identificadores, comentarios técnicos, mensajes de commit y título y descripción de PR en inglés. Interfaz de usuario y documentación en español.
 
 ## Comandos
 
@@ -34,7 +34,7 @@ Antes de dar un cambio por terminado, ejecutar `npm run check` (o los comandos r
 - Ramas desde `develop` para trabajo normal: `<tipo>/<slug-corto>` en inglés (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `build`, `ci`).
 - Conventional Commits en inglés: `type(scope): summary`. Scopes: `domain`, `editor`, `preview3d`, `files`, `platform`, `ui`, `tauri`, `docs`, `deps`, `ci`.
 - Merges híbridos: squash en `feature/* -> develop`; merge commit en `release/* -> main` y back-merges `main -> develop`; merge commit en hotfixes.
-- PRs pequeños (< 400 líneas orientativo), con descripción (qué/por qué/cómo se probó) y checklist (tests, lint, build, docs).
+- PRs pequeños (< 400 líneas orientativo), con título y descripción en inglés que resuman todo el PR (todos los commits; qué/por qué/cómo se probó) y checklist (tests, lint, typecheck, build, E2E si aplica, docs). La descripción se actualiza al añadir commits.
 - CI activa en GitHub Actions (`.github/workflows/ci.yml`): checks `lint`, `typecheck`, `test`, `build` y job separado `e2e` (smoke en Chromium, Firefox y WebKit) en PRs y pushes a `develop`/`main`. La protección de ramas exige `lint`, `typecheck`, `test` y `build` en `develop` y `main`; `e2e` se añadirá como check requerido tras el merge de F4 (configuración en GitHub).
 - Labels automáticos en PRs (`.github/workflows/labels.yml`): `type:*` desde el prefijo del título y `area:*` desde `.github/labeler.yml`.
 - Skill de apoyo: skill global `git-flow` y comandos globales `/feature`, `/release`, `/hotfix`.
@@ -87,7 +87,7 @@ docs/           # roadmap, arquitectura y decisiones
 
 - TypeScript estricto; evitar `any`.
 - Nombres en inglés para archivos, tipos, funciones y variables.
-- UI y documentación en español.
+- UI y documentación del repositorio en español; título y descripción de PR en inglés.
 - Preferir funciones pequeñas, puras y nombres claros.
 - No duplicar lógica geométrica entre 2D y 3D: centralizar en `domain`.
 - Mantener el formato `.dihedral` compatible mediante migraciones de versión.

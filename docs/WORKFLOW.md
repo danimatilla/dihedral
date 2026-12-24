@@ -63,17 +63,20 @@ docs(workflow): define branch and pr conventions
 ## Pull requests
 
 - Un PR por cambio coherente. Tamaño orientativo: menos de 400 líneas de diff.
-- Título en formato Conventional Commit. En PRs de feature, será el mensaje del squash.
+- Título y descripción en inglés. Título en formato Conventional Commit; en PRs de feature, será el mensaje del squash y debe representar todo el PR.
 - PR en borrador mientras el trabajo esté en curso.
-- Descripción mínima:
+- La descripción resume todo el PR (todos los commits y áreas afectadas), no solo los cambios más recientes, y se actualiza cuando se añaden commits:
   - qué cambia;
   - por qué;
   - cómo se probó;
   - capturas si hay cambios de UI.
+- Antes de abrir o actualizar un PR, revisar `git log <base>..HEAD` y `git diff --stat <base>...HEAD` para comprobar que no falta ningún cambio en la descripción.
 - Checklist antes de marcar listo:
   - tests pasan;
   - lint pasa;
+  - typecheck pasa;
   - build pasa;
+  - E2E pasa si aplica;
   - documentación actualizada si aplica.
 
 ## Política de merge
