@@ -7,8 +7,8 @@ import {
   useState,
 } from 'react';
 import { useEditorStore } from './editorStore';
-import { PROJECTION_KINDS } from './paperScene';
-import type { PaperScene, SceneBounds } from './paperScene';
+import { getSceneBounds, PROJECTION_KINDS } from './paperScene';
+import type { PaperScene } from './paperScene';
 import {
   WHEEL_ZOOM_SENSITIVITY,
   ZOOM_STEP_FACTOR,
@@ -49,24 +49,6 @@ function getPinchMetrics(pointers: ReadonlyMap<number, ActivePointer>): PinchMet
     midX: (first.x + second.x) / 2,
     midY: (first.y + second.y) / 2,
   };
-}
-
-function getSceneBounds(scene: PaperScene): SceneBounds | null {
-  if (scene.projections.length === 0) {
-    return null;
-  }
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const projection of scene.projections) {
-    const { x, y } = projection.position;
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  return { minX, maxX, minY, maxY };
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
