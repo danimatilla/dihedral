@@ -88,7 +88,7 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Inspector' })).toBeInTheDocument();
     expect(screen.getByText('Sin selección')).toBeInTheDocument();
     expect(
-      screen.getByText('La selección y la edición de entidades llegarán en la Fase 5.'),
+      screen.getByText('Selecciona un punto en el lienzo para editar sus coordenadas.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Vista 3D' })).toBeInTheDocument();
     expect(screen.getByText('La vista 3D con plegado llegará en la Fase 11.')).toBeInTheDocument();
