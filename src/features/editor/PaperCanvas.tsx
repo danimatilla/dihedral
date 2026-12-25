@@ -6,17 +6,18 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Popover } from 'radix-ui';
 import type { EntityId, PointEntity } from '../../domain/document';
 import { toPaper, withHorizontalProjection, withVerticalProjection } from '../../domain/point';
 import type { PaperPoint, Point3 } from '../../domain/point';
 import { applyDragPreview, EDITOR_TOOLS, useDocumentStore } from './documentStore';
 import type { DragPreview } from './documentStore';
 import { useEditorStore } from './editorStore';
-import { DRAG_THRESHOLD_PX, hitTestProjections } from './hitTesting';
+import { DRAG_THRESHOLD_PX, getMarqueeSelection, hitTestProjections } from './hitTesting';
 import type { HitCandidate } from './hitTesting';
 import { pointFromPaperClick } from './pointCreation';
 import { buildPaperScene, getSceneBounds, PROJECTION_KINDS } from './paperScene';
-import type { PaperScene, ProjectionKind } from './paperScene';
+import type { PaperScene, ProjectionKind, SceneProjection } from './paperScene';
 import { snapPaperPoint } from './snapping';
 import type { SnapGuide } from './snapping';
 import {
@@ -51,9 +52,22 @@ type PrimaryGesture = {
   viewport: ViewportTransform;
   hitCandidates: HitCandidate[];
   drag: DragState | null;
+  marqueeActive: boolean;
 };
 type StackResolution =
   { kind: 'select'; pointId: EntityId } | { kind: 'open-selector'; pointIds: EntityId[] };
+type StackSelectorState = {
+  pointIds: EntityId[];
+  kind: ProjectionKind;
+  anchor: CanvasPoint;
+};
+type StackGroup = {
+  key: string;
+  kind: ProjectionKind;
+  screen: CanvasPoint;
+  pointIds: EntityId[];
+};
+type MarqueeRect = { start: CanvasPoint; end: CanvasPoint };
 
 const INTERACTIVE_TARGET_SELECTOR = 'input, textarea, select, button, a, [contenteditable]';
 const WHEEL_DELTA_MODE_LINE = 1;
@@ -131,6 +145,34 @@ function createDragState(
   };
 }
 
+function getStackGroups(
+  projections: readonly SceneProjection[],
+  viewport: ViewportTransform,
+): StackGroup[] {
+  const groups = new Map<string, StackGroup>();
+  projections.forEach((projection) => {
+    const screen = worldToScreen(projection.position, viewport);
+    const key = `${projection.kind}:${screen.x}:${screen.y}`;
+    const group = groups.get(key);
+    if (group) {
+      group.pointIds.push(projection.pointId);
+    } else {
+      groups.set(key, { key, kind: projection.kind, screen, pointIds: [projection.pointId] });
+    }
+  });
+  return [...groups.values()].filter((group) => group.pointIds.length > 1);
+}
+
+function getProjectionLabel(
+  projections: readonly SceneProjection[],
+  pointId: EntityId,
+  kind: ProjectionKind,
+): string {
+  return (
+    projections.find((item) => item.pointId === pointId && item.kind === kind)?.label ?? pointId
+  );
+}
+
 function getDragTo(drag: DragState, target: PaperPoint): Point3 {
   if (drag.pointIds.length === 1) {
     return drag.kind === PROJECTION_KINDS.HORIZONTAL
@@ -175,15 +217,25 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
   const spacePressedRef = useRef(false);
   const altPressedRef = useRef(false);
   const document = useDocumentStore((state) => state.document);
+  const selectedIds = useDocumentStore((state) => state.selectedIds);
   const dragPreview = useDocumentStore((state) => state.dragPreview);
   const [isPanning, setIsPanning] = useState(false);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
-  const [stackSelector, setStackSelector] = useState<EntityId[] | null>(null);
+  const [stackSelector, setStackSelector] = useState<StackSelectorState | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
+  const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
   const bounds = useMemo(() => getSceneBounds(scene), [scene]);
   const visualScene = useMemo(
     () => (dragPreview ? buildPaperScene(applyDragPreview(document, dragPreview)) : scene),
     [document, dragPreview, scene],
+  );
+  const stackGroups = useMemo(
+    () => getStackGroups(visualScene.projections, viewport),
+    [visualScene, viewport],
+  );
+  const selectedProjections = useMemo(
+    () => visualScene.projections.filter((projection) => selectedIds.includes(projection.pointId)),
+    [visualScene, selectedIds],
   );
 
   const updateDragPreview = useCallback(
@@ -313,6 +365,8 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         if (primaryRef.current?.drag) {
           event.preventDefault();
           cancelPrimaryGesture();
+        } else if (stackSelector) {
+          setStackSelector(null);
         } else {
           useDocumentStore.getState().setTool(EDITOR_TOOLS.SELECT);
         }
@@ -360,7 +414,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', releaseSpace);
     };
-  }, [bounds, cancelPrimaryGesture, updateDragPreview]);
+  }, [bounds, cancelPrimaryGesture, stackSelector, updateDragPreview]);
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -391,6 +445,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
           primaryRef.current = null;
           useDocumentStore.getState().setDragPreview(null);
           setSnapGuides([]);
+          setMarqueeRect(null);
           pinchRef.current = getPinchMetrics(activePointersRef.current);
           return;
         }
@@ -414,6 +469,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         viewport,
         hitCandidates,
         drag: null,
+        marqueeActive: false,
       };
     },
     [scene],
@@ -458,12 +514,25 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       gesture.lastClientX = event.clientX;
       gesture.lastClientY = event.clientY;
 
+      const currentCanvas = getCanvasPoint(element, event.clientX, event.clientY);
+      if (gesture.marqueeActive) {
+        setMarqueeRect({ start: gesture.startCanvas, end: currentCanvas });
+        return;
+      }
+
       if (!gesture.drag) {
         const moved = Math.hypot(
           event.clientX - gesture.startClientX,
           event.clientY - gesture.startClientY,
         );
-        if (moved <= DRAG_THRESHOLD_PX || gesture.hitCandidates.length === 0) {
+        if (moved <= DRAG_THRESHOLD_PX) {
+          return;
+        }
+        if (gesture.hitCandidates.length === 0) {
+          if (useDocumentStore.getState().activeTool === EDITOR_TOOLS.SELECT) {
+            gesture.marqueeActive = true;
+            setMarqueeRect({ start: gesture.startCanvas, end: currentCanvas });
+          }
           return;
         }
         const editor = useDocumentStore.getState();
@@ -511,6 +580,21 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       }
       primaryRef.current = null;
 
+      const currentCanvas = element ? getCanvasPoint(element, event.clientX, event.clientY) : null;
+      if (gesture.marqueeActive) {
+        setMarqueeRect(null);
+        if (event.type === 'pointerup' && currentCanvas) {
+          const selected = getMarqueeSelection(
+            gesture.startCanvas,
+            currentCanvas,
+            gesture.viewport,
+            scene,
+          );
+          useDocumentStore.getState().setSelection(selected);
+        }
+        return;
+      }
+
       const suppressSnap = altPressedRef.current || event.altKey;
       if (gesture.drag) {
         if (event.type === 'pointerup') {
@@ -523,7 +607,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         return;
       }
 
-      if (event.type !== 'pointerup' || !element) {
+      if (event.type !== 'pointerup' || !element || !currentCanvas) {
         return;
       }
       const moved = Math.hypot(
@@ -535,25 +619,35 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       }
 
       const editor = useDocumentStore.getState();
-      if (editor.activeTool !== EDITOR_TOOLS.POINT) {
-        return;
-      }
+      const toggle = event.shiftKey || event.ctrlKey || event.metaKey;
       if (gesture.hitCandidates.length > 0) {
         const resolution = resolveStackedHit(gesture.hitCandidates, editor.selectedIds);
         if (resolution.kind === 'select') {
-          editor.setSelection([resolution.pointId]);
+          if (toggle) {
+            editor.toggleSelection(resolution.pointId);
+          } else {
+            editor.setSelection([resolution.pointId]);
+          }
         } else {
-          setStackSelector(resolution.pointIds);
+          const kind =
+            gesture.hitCandidates.find((candidate) =>
+              resolution.pointIds.includes(candidate.pointId),
+            )?.kind ?? PROJECTION_KINDS.HORIZONTAL;
+          setStackSelector({ pointIds: resolution.pointIds, kind, anchor: currentCanvas });
         }
         return;
       }
 
-      const point = pointFromPaperClick(
-        getCanvasPoint(element, event.clientX, event.clientY),
-        gesture.viewport,
-        scene.projections,
-        { snapEnabled: editor.snapEnabled && !suppressSnap },
-      );
+      if (editor.activeTool === EDITOR_TOOLS.SELECT) {
+        if (!toggle) {
+          editor.clearSelection();
+        }
+        return;
+      }
+
+      const point = pointFromPaperClick(currentCanvas, gesture.viewport, scene.projections, {
+        snapEnabled: editor.snapEnabled && !suppressSnap,
+      });
       editor.createPoint(point);
     },
     [scene, updateDragPreview],
@@ -563,6 +657,14 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
   const groundLineY = worldToScreen({ x: 0, y: 0 }, viewport).y;
   const referenceAxisX = worldToScreen({ x: 0, y: 0 }, viewport).x;
   const ready = canvasSize.width > 0 && canvasSize.height > 0 && hasInitialFit;
+  const marquee = marqueeRect
+    ? {
+        x: Math.min(marqueeRect.start.x, marqueeRect.end.x),
+        y: Math.min(marqueeRect.start.y, marqueeRect.end.y),
+        width: Math.abs(marqueeRect.end.x - marqueeRect.start.x),
+        height: Math.abs(marqueeRect.end.y - marqueeRect.start.y),
+      }
+    : null;
   const cursorClass = isPanning
     ? 'cursor-grabbing'
     : isSpacePressed
@@ -670,10 +772,63 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
           </text>
         </g>
 
+        <g data-layer="snap-guides">
+          {snapGuides.map((guide, index) => {
+            if (guide.kind === 'projection') {
+              const screen = worldToScreen(guide.position, viewport);
+              return (
+                <circle
+                  key={`projection-${index}`}
+                  data-testid="snap-guide"
+                  data-guide-kind="projection"
+                  cx={screen.x}
+                  cy={screen.y}
+                  r={9}
+                  fill="none"
+                  stroke="var(--color-snap-guide)"
+                  strokeWidth={2}
+                />
+              );
+            }
+            if (guide.kind === 'x-alignment') {
+              const x = worldToScreen({ x: guide.x, y: 0 }, viewport).x;
+              return (
+                <line
+                  key={`x-${index}`}
+                  data-testid="snap-guide"
+                  data-guide-kind="x-alignment"
+                  x1={x}
+                  y1={0}
+                  x2={x}
+                  y2={canvasSize.height}
+                  stroke="var(--color-snap-guide)"
+                  strokeWidth={1}
+                  strokeDasharray="4 4"
+                />
+              );
+            }
+            return (
+              <line
+                key={`ground-${index}`}
+                data-testid="snap-guide"
+                data-guide-kind="ground-line"
+                x1={0}
+                y1={groundLineY}
+                x2={canvasSize.width}
+                y2={groundLineY}
+                stroke="var(--color-snap-guide)"
+                strokeWidth={1}
+                strokeDasharray="4 4"
+              />
+            );
+          })}
+        </g>
+
         <g data-layer="projections">
           {visualScene.projections.map((projection) => {
             const screen = worldToScreen(projection.position, viewport);
             const isHorizontal = projection.kind === PROJECTION_KINDS.HORIZONTAL;
+            const selected = selectedIds.includes(projection.pointId) ? 'true' : undefined;
 
             return isHorizontal ? (
               <circle
@@ -684,6 +839,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
                 fill="var(--color-projection-horizontal)"
                 data-point-id={projection.pointId}
                 data-projection={PROJECTION_KINDS.HORIZONTAL}
+                data-selected={selected}
               />
             ) : (
               <polygon
@@ -692,6 +848,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
                 fill="var(--color-projection-vertical)"
                 data-point-id={projection.pointId}
                 data-projection={PROJECTION_KINDS.VERTICAL}
+                data-selected={selected}
               />
             );
           })}
@@ -712,13 +869,137 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
                 data-point-id={projection.pointId}
                 data-projection={projection.kind}
                 data-label={projection.label}
+                data-selected={selectedIds.includes(projection.pointId) ? 'true' : undefined}
               >
                 {projection.label}
               </text>
             );
           })}
         </g>
+
+        <g data-layer="selection">
+          {selectedProjections.map((projection) => {
+            const screen = worldToScreen(projection.position, viewport);
+            return (
+              <circle
+                key={projection.key}
+                data-testid="selection-halo"
+                data-point-id={projection.pointId}
+                data-projection={projection.kind}
+                cx={screen.x}
+                cy={screen.y}
+                r={8}
+                fill="var(--color-selection-fill)"
+                fillOpacity={0.45}
+                stroke="var(--color-selection)"
+                strokeWidth={1.5}
+              />
+            );
+          })}
+        </g>
+
+        <g data-layer="marquee">
+          {marquee && (
+            <rect
+              data-testid="marquee"
+              x={marquee.x}
+              y={marquee.y}
+              width={marquee.width}
+              height={marquee.height}
+              fill="var(--color-selection-fill)"
+              fillOpacity={0.25}
+              stroke="var(--color-selection)"
+              strokeWidth={1}
+              strokeDasharray="4 3"
+            />
+          )}
+        </g>
+
+        <g data-layer="stack-badges">
+          {stackGroups.map((group) => (
+            <g
+              key={group.key}
+              data-testid="stack-badge"
+              data-stack-count={group.pointIds.length}
+              data-point-id={group.pointIds[0]}
+              data-projection={group.kind}
+              className="cursor-pointer"
+              onPointerDown={(event) => event.stopPropagation()}
+              onPointerUp={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setStackSelector({
+                  pointIds: group.pointIds,
+                  kind: group.kind,
+                  anchor: group.screen,
+                });
+              }}
+            >
+              <circle
+                cx={group.screen.x + 13}
+                cy={group.screen.y - 10}
+                r={8}
+                fill="var(--color-selection)"
+              />
+              <text
+                x={group.screen.x + 13}
+                y={group.screen.y - 10}
+                fill="var(--color-surface)"
+                fontSize={10}
+                textAnchor="middle"
+                dominantBaseline="central"
+              >
+                {group.pointIds.length}
+              </text>
+            </g>
+          ))}
+        </g>
       </svg>
+
+      {stackSelector && (
+        <Popover.Root
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setStackSelector(null);
+            }
+          }}
+        >
+          <Popover.Anchor
+            style={{
+              position: 'absolute',
+              left: stackSelector.anchor.x,
+              top: stackSelector.anchor.y,
+              width: 1,
+              height: 1,
+            }}
+          />
+          <Popover.Portal>
+            <Popover.Content
+              data-testid="stack-selector"
+              side="right"
+              align="start"
+              sideOffset={8}
+              className="z-10 flex flex-col gap-1 rounded border border-border bg-surface p-2 shadow-md"
+            >
+              <Popover.Title className="text-xs text-ink-muted">Elegir punto</Popover.Title>
+              {stackSelector.pointIds.map((pointId) => (
+                <button
+                  key={pointId}
+                  type="button"
+                  className="rounded px-2 py-1 text-left text-sm text-ink hover:bg-selection-fill"
+                  onClick={() => {
+                    useDocumentStore.getState().setSelection([pointId]);
+                    setStackSelector(null);
+                  }}
+                >
+                  {getProjectionLabel(scene.projections, pointId, stackSelector.kind)}
+                </button>
+              ))}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
     </div>
   );
 }

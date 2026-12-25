@@ -79,13 +79,24 @@ afterEach(() => {
 });
 
 describe('PaperCanvas', () => {
-  it('renders the six ordered layers and read-only example projections', () => {
+  it('renders the ordered layers and example projections', () => {
     const { container } = render(<PaperCanvas scene={SCENE} />);
 
     const layers = Array.from(container.querySelectorAll('g[data-layer]')).map((group) =>
       group.getAttribute('data-layer'),
     );
-    expect(layers).toEqual(['paper', 'grid', 'reference', 'ground-line', 'projections', 'labels']);
+    expect(layers).toEqual([
+      'paper',
+      'grid',
+      'reference',
+      'ground-line',
+      'snap-guides',
+      'projections',
+      'labels',
+      'selection',
+      'marquee',
+      'stack-badges',
+    ]);
 
     const markers = container.querySelectorAll('g[data-layer="projections"] > *');
     const labels = container.querySelectorAll('g[data-layer="labels"] > *');
@@ -293,7 +304,7 @@ describe('PaperCanvas', () => {
   function clickCanvas(
     canvas: HTMLElement,
     position: { x: number; y: number },
-    options: { altKey?: boolean } = {},
+    options: { altKey?: boolean; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {},
   ): void {
     fireEvent.pointerDown(canvas, {
       button: 0,
@@ -414,7 +425,7 @@ describe('PaperCanvas', () => {
     clickCanvas(canvas, paperScreen(1, 2));
     expect(canvas).toHaveAttribute('data-stack-selector-open', 'true');
     expect(useDocumentStore.getState().document.points).toHaveLength(2);
-    expect(container.querySelectorAll('g[data-layer]')).toHaveLength(6);
+    expect(container.querySelectorAll('g[data-layer]')).toHaveLength(10);
   });
 
   function pointerDown(
@@ -583,5 +594,138 @@ describe('PaperCanvas', () => {
     expect(useDocumentStore.getState().dragPreview).toBeNull();
     expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 2, y: 3, z: 2 });
     expect(useDocumentStore.getState().history.past).toHaveLength(0);
+  });
+
+  it('selects a point with a click, highlights both projections and clears on empty click', () => {
+    const { container } = render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    clickCanvas(canvas, paperScreen(2, 3));
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);
+    expect(
+      container.querySelectorAll('[data-layer="selection"] [data-testid="selection-halo"]'),
+    ).toHaveLength(2);
+    expect(
+      container.querySelectorAll('[data-layer="projections"] [data-selected="true"]'),
+    ).toHaveLength(2);
+    expect(container.querySelectorAll('[data-layer="labels"] [data-selected="true"]')).toHaveLength(
+      2,
+    );
+
+    clickCanvas(canvas, paperScreen(8, 8));
+    expect(useDocumentStore.getState().selectedIds).toEqual([]);
+    expect(container.querySelectorAll('[data-testid="selection-halo"]')).toHaveLength(0);
+  });
+
+  it('toggles selection membership with Shift, Ctrl and Meta modifiers', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    clickCanvas(canvas, paperScreen(2, 3), { shiftKey: true });
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);
+
+    clickCanvas(canvas, paperScreen(-2, -2), { ctrlKey: true });
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a', 'point-b']);
+
+    clickCanvas(canvas, paperScreen(2, 3), { metaKey: true });
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-b']);
+  });
+
+  it('draws a marquee on empty paper and selects points with a projection inside', () => {
+    const { container } = render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    const start = paperScreen(1.5, -2.5);
+    const end = paperScreen(2.5, 3.5);
+
+    pointerDown(canvas, start);
+    pointerMove(canvas, end);
+    const marquee = screen.getByTestId('marquee');
+    expect(Number(marquee.getAttribute('width'))).toBeGreaterThan(0);
+    expect(Number(marquee.getAttribute('height'))).toBeGreaterThan(0);
+    expect(useDocumentStore.getState().selectedIds).toEqual([]);
+
+    pointerUp(canvas, end);
+    expect(screen.queryByTestId('marquee')).toBeNull();
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);
+    expect(container.querySelectorAll('[data-testid="selection-halo"]')).toHaveLength(2);
+  });
+
+  it('ignores marquees smaller than the minimum size', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    const start = paperScreen(1.5, -2.5);
+
+    pointerDown(canvas, start);
+    pointerMove(canvas, { x: start.x + 2, y: start.y + 30 });
+    pointerUp(canvas, { x: start.x + 2, y: start.y + 30 });
+
+    expect(useDocumentStore.getState().selectedIds).toEqual([]);
+    expect(screen.queryByTestId('marquee')).toBeNull();
+  });
+
+  it('renders snap guide elements in the snap-guides layer during a snapped drag', () => {
+    const { container } = render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    pointerDown(canvas, paperScreen(2, 3));
+    pointerMove(canvas, paperScreen(4.05, 2.05));
+
+    const guides = container.querySelectorAll(
+      '[data-layer="snap-guides"] [data-testid="snap-guide"]',
+    );
+    expect(guides).toHaveLength(1);
+    expect(guides[0]).toHaveAttribute('data-guide-kind', 'projection');
+    expect(canvas).toHaveAttribute('data-snap-active', 'true');
+
+    pointerUp(canvas, paperScreen(4.05, 2.05));
+    expect(container.querySelectorAll('[data-testid="snap-guide"]')).toHaveLength(0);
+  });
+
+  it('shows stack badges and chooses a stacked point by derived label', () => {
+    const stacked = {
+      schemaVersion: 2 as const,
+      points: [
+        { id: 'p1', x: 1, y: 2, z: 0 },
+        { id: 'p2', x: 1, y: 2, z: 0 },
+      ],
+      dependencies: [],
+    };
+    const { container } = render(<PaperCanvas scene={buildPaperScene(stacked)} />);
+    useDocumentStore.setState({ document: stacked });
+
+    const badges = container.querySelectorAll(
+      '[data-layer="stack-badges"] [data-testid="stack-badge"]',
+    );
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toHaveAttribute('data-stack-count', '2');
+
+    fireEvent.click(badges[0] as Element);
+    const selector = screen.getByTestId('stack-selector');
+    expect(selector).toHaveTextContent('Elegir punto');
+    const buttons = Array.from(selector.querySelectorAll('button'));
+    expect(buttons.map((button) => button.textContent)).toEqual(['a', 'b']);
+
+    fireEvent.click(buttons[1] as Element);
+    expect(useDocumentStore.getState().selectedIds).toEqual(['p2']);
+    expect(screen.queryByTestId('stack-selector')).toBeNull();
+  });
+
+  it('updates selection halos live during a drag preview', () => {
+    const { container } = render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    useDocumentStore.getState().setSelection(['point-a']);
+
+    pointerDown(canvas, paperScreen(2, 3));
+    pointerMove(canvas, paperScreen(5.1, 4.1));
+
+    const halos = container.querySelectorAll(
+      '[data-layer="selection"] [data-testid="selection-halo"]',
+    );
+    expect(halos).toHaveLength(2);
+    const horizontal = paperScreen(5, 4);
+    expect(Number((halos[0] as Element).getAttribute('cx'))).toBeCloseTo(horizontal.x);
+    expect(Number((halos[0] as Element).getAttribute('cy'))).toBeCloseTo(horizontal.y);
+
+    pointerUp(canvas, paperScreen(5.1, 4.1));
   });
 });

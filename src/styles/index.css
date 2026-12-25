@@ -13,6 +13,9 @@
   --color-surface: #fffdf7;
   --color-border: #c4b9a3;
   --color-focus: #1d4ed8;
+  --color-selection: #1d4ed8;
+  --color-selection-fill: #dbeafe;
+  --color-snap-guide: #0f766e;
 }
 
 :root {
