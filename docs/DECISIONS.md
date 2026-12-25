@@ -91,3 +91,9 @@ Registro breve de decisiones del proyecto.
 - **Decisión:** definir valores de dominio repetidos (`PointPosition`, tipos de comando, modos de colisión y códigos de error) como objetos `as const` con tipos derivados por unión, en lugar de literales dispersos o `enum`.
 - **Motivo:** evitar strings mágicos, mantener autocompletado/narrowing y una única fuente de verdad sin romper `erasableSyntaxOnly`.
 - **Consecuencia:** los literales quedan fijados por contrato (tests los verifican); nuevas variantes se añaden en la constante y el tipo se actualiza automáticamente.
+
+## 2026-12-25 — Textos de UI preparados para futura localización
+
+- **Decisión:** mantener la interfaz en español durante el MVP, pero agrupar los textos visibles (etiquetas, mensajes de error y estados vacíos) en constantes por módulo, sin mezclarlos con la lógica ni introducir idioma en `src/domain/`.
+- **Motivo:** permitir añadir idiomas más adelante sin reescribir componentes ni alterar el dominio.
+- **Consecuencia:** los mensajes de error del store de documento viven en `ERROR_MESSAGES` (`src/features/editor/documentStore.ts`); cuando se añada i18n se sustituirán estas constantes por claves de catálogo. No se añaden dependencias de localización en el MVP.

@@ -185,7 +185,8 @@ El MVP se limita a fundamentos, pero el modelo debe dejar espacio para:
 - nuevas operaciones (`intersection`, `abatement`, `rotation`, `planeChange`);
 - nuevos tipos de entidad (curvas, superficies, figuras);
 - ejercicios/validación como capa separada, no mezclada con el editor libre;
-- empaquetado móvil futuro (Tauri 2 mobile) y adaptaciones táctiles específicas.
+- empaquetado móvil futuro (Tauri 2 mobile) y adaptaciones táctiles específicas;
+- futura localización de la UI: los textos visibles se agrupan por módulo y nunca viven en `src/domain/`, de modo que puedan sustituirse por catálogos de idiomas (detalle en [DECISIONS.md](./DECISIONS.md)).
 
 ## Riesgos técnicos
 
