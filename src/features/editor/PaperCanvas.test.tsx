@@ -2,8 +2,10 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
 import { EXAMPLE_DOCUMENT } from './exampleDocument';
 import { useEditorStore } from './editorStore';
+import { DRAG_THRESHOLD_PX } from './hitTesting';
 import { PaperCanvas } from './PaperCanvas';
 import { buildPaperScene, getSceneBounds } from './paperScene';
 import {
@@ -59,6 +61,15 @@ beforeEach(() => {
     desktopPanels: { inspector: true, preview3d: true },
     activeDrawer: null,
     hasInitialFit: false,
+  });
+  useDocumentStore.setState({
+    document: EXAMPLE_DOCUMENT,
+    history: { past: [], future: [], limit: 100 },
+    selectedIds: [],
+    activeTool: EDITOR_TOOLS.SELECT,
+    snapEnabled: true,
+    dragPreview: null,
+    errorMessage: null,
   });
 });
 
@@ -277,5 +288,132 @@ describe('PaperCanvas', () => {
     fireEvent.keyDown(screen.getByText('Editable'), { key: '-' });
 
     expect(useEditorStore.getState().viewport).toEqual(before);
+  });
+
+  function clickCanvas(
+    canvas: HTMLElement,
+    position: { x: number; y: number },
+    options: { altKey?: boolean } = {},
+  ): void {
+    fireEvent.pointerDown(canvas, {
+      button: 0,
+      pointerId: 1,
+      clientX: position.x,
+      clientY: position.y,
+      ...options,
+    });
+    fireEvent.pointerUp(canvas, {
+      button: 0,
+      pointerId: 1,
+      clientX: position.x,
+      clientY: position.y,
+      ...options,
+    });
+  }
+
+  function paperScreen(x: number, y: number) {
+    return worldToScreen({ x, y }, useEditorStore.getState().viewport);
+  }
+
+  it('creates points on PH, PV and LT with the point tool and keeps it active', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+
+    clickCanvas(canvas, paperScreen(5.1, 4.1));
+    const created = useDocumentStore.getState().document.points.at(-1);
+    expect(created?.id).toEqual(expect.any(String));
+    expect({ x: created?.x, y: created?.y, z: created?.z }).toEqual({ x: 5, y: 4, z: 0 });
+    expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.POINT);
+    const createdId = useDocumentStore.getState().selectedIds;
+    expect(createdId).toHaveLength(1);
+
+    clickCanvas(canvas, paperScreen(-5.1, -4.1));
+    expect(useDocumentStore.getState().document.points.at(-1)).toMatchObject({
+      x: -5,
+      y: 0,
+      z: 4,
+    });
+
+    clickCanvas(canvas, paperScreen(6.1, 0.1));
+    expect(useDocumentStore.getState().document.points.at(-1)).toMatchObject({
+      x: 6,
+      y: 0,
+      z: 0,
+    });
+  });
+
+  it('suppresses snapping while Alt is held during creation', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+
+    clickCanvas(canvas, paperScreen(5.12, 4.12), { altKey: true });
+    const created = useDocumentStore.getState().document.points.at(-1);
+    expect(created?.x).toBeCloseTo(5.12);
+    expect(created?.y).toBeCloseTo(4.12);
+    expect(created?.z).toBe(0);
+  });
+
+  it('does not create points over existing projections or on drags past the threshold', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+
+    const { x, y } = paperScreen(2, 3);
+    clickCanvas(canvas, { x, y });
+    expect(useDocumentStore.getState().document.points).toHaveLength(
+      EXAMPLE_DOCUMENT.points.length,
+    );
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);
+
+    fireEvent.pointerDown(canvas, {
+      button: 0,
+      pointerId: 2,
+      clientX: paperScreen(7, 4).x,
+      clientY: paperScreen(7, 4).y,
+    });
+    fireEvent.pointerMove(canvas, {
+      button: 0,
+      pointerId: 2,
+      clientX: paperScreen(7, 4).x + DRAG_THRESHOLD_PX + 1,
+      clientY: paperScreen(7, 4).y,
+    });
+    fireEvent.pointerUp(canvas, {
+      button: 0,
+      pointerId: 2,
+      clientX: paperScreen(7, 4).x + DRAG_THRESHOLD_PX + 1,
+      clientY: paperScreen(7, 4).y,
+    });
+    expect(useDocumentStore.getState().document.points).toHaveLength(
+      EXAMPLE_DOCUMENT.points.length,
+    );
+  });
+
+  it('keeps a selected point among stacked coincident markers without duplicating', () => {
+    const stacked = {
+      schemaVersion: 2 as const,
+      points: [
+        { id: 'p1', x: 1, y: 2, z: 0 },
+        { id: 'p2', x: 1, y: 2, z: 0 },
+      ],
+      dependencies: [],
+    };
+    useDocumentStore.setState({ document: stacked });
+    useDocumentStore.getState().setSelection(['p2']);
+    useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+
+    const { container } = render(<PaperCanvas scene={buildPaperScene(stacked)} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    clickCanvas(canvas, paperScreen(1, 2));
+
+    expect(useDocumentStore.getState().document.points).toHaveLength(2);
+    expect(useDocumentStore.getState().selectedIds).toEqual(['p2']);
+
+    useDocumentStore.getState().clearSelection();
+    clickCanvas(canvas, paperScreen(1, 2));
+    expect(canvas).toHaveAttribute('data-stack-selector-open', 'true');
+    expect(useDocumentStore.getState().document.points).toHaveLength(2);
+    expect(container.querySelectorAll('g[data-layer]')).toHaveLength(6);
   });
 });

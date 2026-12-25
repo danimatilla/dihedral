@@ -6,9 +6,14 @@ import {
   useRef,
   useState,
 } from 'react';
+import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
 import { useEditorStore } from './editorStore';
+import { DRAG_THRESHOLD_PX, hitTestProjections } from './hitTesting';
+import type { HitCandidate } from './hitTesting';
+import { pointFromPaperClick } from './pointCreation';
 import { getSceneBounds, PROJECTION_KINDS } from './paperScene';
 import type { PaperScene } from './paperScene';
+import type { EntityId } from '../../domain/document';
 import {
   WHEEL_ZOOM_SENSITIVITY,
   ZOOM_STEP_FACTOR,
@@ -24,6 +29,14 @@ type PaperCanvasProps = {
 type ActivePointer = { x: number; y: number };
 type PanState = { pointerId: number; lastX: number; lastY: number };
 type PinchMetrics = { distance: number; midX: number; midY: number };
+type PrimaryGesture = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  hitCandidates: HitCandidate[];
+};
+type StackResolution =
+  { kind: 'select'; pointId: EntityId } | { kind: 'open-selector'; pointIds: EntityId[] };
 
 const INTERACTIVE_TARGET_SELECTOR = 'input, textarea, select, button, a, [contenteditable]';
 const WHEEL_DELTA_MODE_LINE = 1;
@@ -58,6 +71,26 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest(INTERACTIVE_TARGET_SELECTOR) !== null;
 }
 
+function resolveStackedHit(
+  candidates: readonly HitCandidate[],
+  selectedIds: readonly EntityId[],
+): StackResolution {
+  const first = candidates[0];
+  if (!first) {
+    return { kind: 'open-selector', pointIds: [] };
+  }
+  const tied = candidates.filter((candidate) => candidate.distancePx === first.distancePx);
+  const ids = [...new Set(tied.map((candidate) => candidate.pointId))];
+  if (ids.length === 1) {
+    return { kind: 'select', pointId: ids[0] as EntityId };
+  }
+  const selected = ids.filter((id) => selectedIds.includes(id));
+  if (selected.length === 1) {
+    return { kind: 'select', pointId: selected[0] as EntityId };
+  }
+  return { kind: 'open-selector', pointIds: ids };
+}
+
 function capturePointer(element: HTMLElement, pointerId: number): void {
   try {
     element.setPointerCapture?.(pointerId);
@@ -84,9 +117,11 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
   const activePointersRef = useRef<Map<number, ActivePointer>>(new Map());
   const panRef = useRef<PanState | null>(null);
   const pinchRef = useRef<PinchMetrics | null>(null);
+  const primaryRef = useRef<PrimaryGesture | null>(null);
   const spacePressedRef = useRef(false);
   const [isPanning, setIsPanning] = useState(false);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
+  const [stackSelector, setStackSelector] = useState<EntityId[] | null>(null);
   const bounds = useMemo(() => getSceneBounds(scene), [scene]);
 
   useEffect(() => {
@@ -188,35 +223,58 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
     };
   }, [bounds]);
 
-  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = containerRef.current;
-    if (!element) {
-      return;
-    }
-
-    const isMiddleButton = event.button === 1;
-    const isSpacePan = event.button === 0 && spacePressedRef.current;
-    if (isMiddleButton) {
-      event.preventDefault();
-    }
-
-    if (isMiddleButton || isSpacePan) {
-      capturePointer(element, event.pointerId);
-      panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY };
-      setIsPanning(true);
-      return;
-    }
-
-    if (event.pointerType === 'touch') {
-      activePointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      capturePointer(element, event.pointerId);
-      if (activePointersRef.current.size === 2) {
-        panRef.current = null;
-        setIsPanning(false);
-        pinchRef.current = getPinchMetrics(activePointersRef.current);
+  const handlePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const element = containerRef.current;
+      if (!element) {
+        return;
       }
-    }
-  }, []);
+
+      const isMiddleButton = event.button === 1;
+      const isSpacePan = event.button === 0 && spacePressedRef.current;
+      if (isMiddleButton) {
+        event.preventDefault();
+      }
+
+      if (isMiddleButton || isSpacePan) {
+        capturePointer(element, event.pointerId);
+        panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY };
+        setIsPanning(true);
+        return;
+      }
+
+      if (event.pointerType === 'touch') {
+        activePointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        capturePointer(element, event.pointerId);
+        if (activePointersRef.current.size === 2) {
+          panRef.current = null;
+          setIsPanning(false);
+          primaryRef.current = null;
+          pinchRef.current = getPinchMetrics(activePointersRef.current);
+          return;
+        }
+      }
+
+      if (event.button !== 0) {
+        return;
+      }
+
+      const canvasPoint = getCanvasPoint(element, event.clientX, event.clientY);
+      const hitCandidates = hitTestProjections(
+        canvasPoint,
+        useEditorStore.getState().viewport,
+        scene.projections,
+      );
+      capturePointer(element, event.pointerId);
+      primaryRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        hitCandidates,
+      };
+    },
+    [scene],
+  );
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const element = containerRef.current;
@@ -249,20 +307,59 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
     }
   }, []);
 
-  const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = containerRef.current;
-    if (element) {
-      releasePointer(element, event.pointerId);
-    }
-    activePointersRef.current.delete(event.pointerId);
-    if (panRef.current?.pointerId === event.pointerId) {
-      panRef.current = null;
-      setIsPanning(false);
-    }
-    if (activePointersRef.current.size < 2) {
-      pinchRef.current = null;
-    }
-  }, []);
+  const handlePointerEnd = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const element = containerRef.current;
+      if (element) {
+        releasePointer(element, event.pointerId);
+      }
+      activePointersRef.current.delete(event.pointerId);
+      if (panRef.current?.pointerId === event.pointerId) {
+        panRef.current = null;
+        setIsPanning(false);
+      }
+      if (activePointersRef.current.size < 2) {
+        pinchRef.current = null;
+      }
+
+      const gesture = primaryRef.current;
+      if (gesture?.pointerId !== event.pointerId) {
+        return;
+      }
+      primaryRef.current = null;
+
+      if (event.type !== 'pointerup' || !element) {
+        return;
+      }
+      const moved = Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY);
+      if (moved > DRAG_THRESHOLD_PX) {
+        return;
+      }
+
+      const editor = useDocumentStore.getState();
+      if (editor.activeTool !== EDITOR_TOOLS.POINT) {
+        return;
+      }
+      if (gesture.hitCandidates.length > 0) {
+        const resolution = resolveStackedHit(gesture.hitCandidates, editor.selectedIds);
+        if (resolution.kind === 'select') {
+          editor.setSelection([resolution.pointId]);
+        } else {
+          setStackSelector(resolution.pointIds);
+        }
+        return;
+      }
+
+      const point = pointFromPaperClick(
+        getCanvasPoint(element, event.clientX, event.clientY),
+        useEditorStore.getState().viewport,
+        scene.projections,
+        { snapEnabled: editor.snapEnabled && !event.altKey },
+      );
+      editor.createPoint(point);
+    },
+    [scene],
+  );
 
   const grid = getVisibleGridLines(viewport, canvasSize);
   const groundLineY = worldToScreen({ x: 0, y: 0 }, viewport).y;
@@ -279,6 +376,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       ref={containerRef}
       data-testid="paper-canvas"
       data-ready={ready ? 'true' : undefined}
+      data-stack-selector-open={stackSelector ? 'true' : undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
