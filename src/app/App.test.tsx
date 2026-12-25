@@ -78,7 +78,10 @@ describe('App', () => {
     expect(screen.getByTestId('paper-canvas')).toHaveAttribute('data-ready', 'true');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    for (const tool of ['Punto', 'Recta', 'Segmento', 'Plano']) {
+    expect(screen.getByTestId('select-tool')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('point-tool')).toBeEnabled();
+
+    for (const tool of ['Recta', 'Segmento', 'Plano']) {
       expect(screen.getByRole('button', { name: tool })).toBeDisabled();
     }
 
