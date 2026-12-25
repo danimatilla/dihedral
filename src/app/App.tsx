@@ -1,17 +1,14 @@
-﻿import { useEffect } from 'react';
+﻿import { useEffect, useMemo } from 'react';
 import { Dialog } from 'radix-ui';
+import { useDocumentStore } from '../features/editor/documentStore';
 import { useEditorStore } from '../features/editor/editorStore';
 import { InspectorPanel } from '../features/editor/InspectorPanel';
-import { EXAMPLE_DOCUMENT } from '../features/editor/exampleDocument';
 import { PaperCanvas } from '../features/editor/PaperCanvas';
 import { buildPaperScene, getSceneBounds } from '../features/editor/paperScene';
 import { ToolRail } from '../features/editor/ToolRail';
 import { Preview3DPanel } from '../features/preview3d/Preview3DPanel';
 import { useMediaQuery } from './useMediaQuery';
 import type { PanelId } from '../features/editor/editorStore';
-
-const SCENE = buildPaperScene(EXAMPLE_DOCUMENT);
-const SCENE_BOUNDS = getSceneBounds(SCENE);
 const BUTTON_CLASS =
   'rounded border border-border bg-paper-bg px-2 py-1 text-sm text-ink hover:border-focus focus-visible:outline-2 focus-visible:outline-focus';
 const TITLE_CLASS = 'text-sm font-semibold text-ink';
@@ -21,6 +18,9 @@ function App() {
   const zoom = useEditorStore((state) => state.viewport.zoom);
   const desktopPanels = useEditorStore((state) => state.desktopPanels);
   const activeDrawer = useEditorStore((state) => state.activeDrawer);
+  const document = useDocumentStore((state) => state.document);
+  const scene = useMemo(() => buildPaperScene(document), [document]);
+  const bounds = useMemo(() => getSceneBounds(scene), [scene]);
 
   useEffect(() => {
     useEditorStore.getState().setIsNarrow(isNarrow);
@@ -36,8 +36,8 @@ function App() {
         <button
           type="button"
           onClick={() => {
-            if (SCENE_BOUNDS) {
-              useEditorStore.getState().fitView(SCENE_BOUNDS);
+            if (bounds) {
+              useEditorStore.getState().fitView(bounds);
             }
           }}
           className={BUTTON_CLASS}
@@ -70,7 +70,7 @@ function App() {
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <ToolRail />
         <main className="min-w-0 flex-1">
-          <PaperCanvas scene={SCENE} />
+          <PaperCanvas scene={scene} />
         </main>
         {!isNarrow && (
           <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-border">
