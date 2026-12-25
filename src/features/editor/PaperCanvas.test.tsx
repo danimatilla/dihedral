@@ -416,4 +416,172 @@ describe('PaperCanvas', () => {
     expect(useDocumentStore.getState().document.points).toHaveLength(2);
     expect(container.querySelectorAll('g[data-layer]')).toHaveLength(6);
   });
+
+  function pointerDown(
+    canvas: HTMLElement,
+    position: { x: number; y: number },
+    options: { altKey?: boolean; pointerId?: number } = {},
+  ): void {
+    fireEvent.pointerDown(canvas, {
+      button: 0,
+      pointerId: options.pointerId ?? 1,
+      clientX: position.x,
+      clientY: position.y,
+      ...options,
+    });
+  }
+
+  function pointerMove(
+    canvas: HTMLElement,
+    position: { x: number; y: number },
+    options: { altKey?: boolean; pointerId?: number } = {},
+  ): void {
+    fireEvent.pointerMove(canvas, {
+      button: 0,
+      pointerId: options.pointerId ?? 1,
+      clientX: position.x,
+      clientY: position.y,
+      ...options,
+    });
+  }
+
+  function pointerUp(
+    canvas: HTMLElement,
+    position: { x: number; y: number },
+    options: { altKey?: boolean; pointerId?: number } = {},
+  ): void {
+    fireEvent.pointerUp(canvas, {
+      button: 0,
+      pointerId: options.pointerId ?? 1,
+      clientX: position.x,
+      clientY: position.y,
+      ...options,
+    });
+  }
+
+  function getPoint(id: string) {
+    return useDocumentStore.getState().document.points.find((point) => point.id === id);
+  }
+
+  it('drags the horizontal projection keeping z and moving the shared x', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    pointerDown(canvas, paperScreen(2, 3));
+    pointerMove(canvas, paperScreen(5.1, 4.1));
+
+    expect(useDocumentStore.getState().dragPreview).toEqual({
+      pointIds: ['point-a'],
+      kind: 'horizontal',
+      origin: { x: 2, y: 3, z: 2 },
+      to: { x: 5, y: 4, z: 2 },
+    });
+    expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 2, y: 3, z: 2 });
+    expect(useDocumentStore.getState().history.past).toHaveLength(0);
+
+    pointerUp(canvas, paperScreen(5.1, 4.1));
+
+    expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 5, y: 4, z: 2 });
+    expect(useDocumentStore.getState().dragPreview).toBeNull();
+    expect(useDocumentStore.getState().history.past).toHaveLength(1);
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);
+  });
+
+  it('drags the vertical projection keeping y and deriving z from paper y', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    pointerDown(canvas, paperScreen(2, -2));
+    pointerMove(canvas, paperScreen(5.1, -5.1));
+    pointerUp(canvas, paperScreen(5.1, -5.1));
+
+    expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 5, y: 3, z: 5 });
+    expect(useDocumentStore.getState().history.past).toHaveLength(1);
+  });
+
+  it('drags a multi-selection with a single paper delta and one history step', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+    useDocumentStore.getState().setSelection(['point-a', 'point-b']);
+
+    pointerDown(canvas, paperScreen(2, 3));
+    pointerMove(canvas, paperScreen(3.1, 4.1));
+    expect(useDocumentStore.getState().dragPreview).toMatchObject({
+      pointIds: ['point-a', 'point-b'],
+      to: { x: 3, y: 4, z: 2 },
+    });
+    pointerUp(canvas, paperScreen(3.1, 4.1));
+
+    expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 3, y: 4, z: 2 });
+    expect(getPoint('point-b')).toEqual({ id: 'point-b', x: -1, y: -1, z: 3 });
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a', 'point-b']);
+    expect(useDocumentStore.getState().history.past).toHaveLength(1);
+  });
+
+  it('snaps to a same-kind projection during drag and exposes active guides', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    pointerDown(canvas, paperScreen(2, 3));
+    pointerMove(canvas, paperScreen(4.1, 2.1));
+
+    expect(useDocumentStore.getState().dragPreview?.to).toEqual({ x: 4, y: 2, z: 2 });
+    expect(canvas).toHaveAttribute('data-snap-active', 'true');
+
+    pointerUp(canvas, paperScreen(4.1, 2.1));
+
+    expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 4, y: 2, z: 2 });
+    expect(canvas).not.toHaveAttribute('data-snap-active');
+  });
+
+  it('suppresses snapping during drag while Alt is held', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    pointerDown(canvas, paperScreen(2, 3));
+    pointerMove(canvas, paperScreen(4.05, 2.05));
+    expect(useDocumentStore.getState().dragPreview?.to).toEqual({ x: 4, y: 2, z: 2 });
+
+    fireEvent.keyDown(window, { key: 'Alt' });
+    expect(useDocumentStore.getState().dragPreview?.to.x).toBeCloseTo(4.05);
+    expect(useDocumentStore.getState().dragPreview?.to.y).toBeCloseTo(2.05);
+    expect(canvas).not.toHaveAttribute('data-snap-active');
+
+    fireEvent.keyUp(window, { key: 'Alt' });
+    expect(useDocumentStore.getState().dragPreview?.to).toEqual({ x: 4, y: 2, z: 2 });
+
+    pointerMove(canvas, paperScreen(4.05, 2.05), { altKey: true });
+    pointerUp(canvas, paperScreen(4.05, 2.05), { altKey: true });
+    expect(getPoint('point-a')?.x).toBeCloseTo(4.05);
+    expect(getPoint('point-a')?.y).toBeCloseTo(2.05);
+    expect(getPoint('point-a')?.z).toBe(2);
+  });
+
+  it('cancels a drag with Escape or pointercancel without changing document or history', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    pointerDown(canvas, paperScreen(2, 3));
+    pointerMove(canvas, paperScreen(5.1, 4.1));
+    expect(useDocumentStore.getState().dragPreview).not.toBeNull();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useDocumentStore.getState().dragPreview).toBeNull();
+    expect(canvas).not.toHaveAttribute('data-snap-active');
+    pointerUp(canvas, paperScreen(5.1, 4.1));
+    expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 2, y: 3, z: 2 });
+    expect(useDocumentStore.getState().history.past).toHaveLength(0);
+
+    pointerDown(canvas, paperScreen(2, 3), { pointerId: 2 });
+    pointerMove(canvas, paperScreen(5.1, 4.1), { pointerId: 2 });
+    fireEvent.pointerCancel(canvas, {
+      button: 0,
+      pointerId: 2,
+      clientX: paperScreen(5.1, 4.1).x,
+      clientY: paperScreen(5.1, 4.1).y,
+    });
+    expect(useDocumentStore.getState().dragPreview).toBeNull();
+    expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 2, y: 3, z: 2 });
+    expect(useDocumentStore.getState().history.past).toHaveLength(0);
+  });
 });

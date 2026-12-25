@@ -6,21 +6,27 @@ import {
   useRef,
   useState,
 } from 'react';
-import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
+import type { EntityId, PointEntity } from '../../domain/document';
+import { toPaper, withHorizontalProjection, withVerticalProjection } from '../../domain/point';
+import type { PaperPoint, Point3 } from '../../domain/point';
+import { applyDragPreview, EDITOR_TOOLS, useDocumentStore } from './documentStore';
+import type { DragPreview } from './documentStore';
 import { useEditorStore } from './editorStore';
 import { DRAG_THRESHOLD_PX, hitTestProjections } from './hitTesting';
 import type { HitCandidate } from './hitTesting';
 import { pointFromPaperClick } from './pointCreation';
-import { getSceneBounds, PROJECTION_KINDS } from './paperScene';
-import type { PaperScene } from './paperScene';
-import type { EntityId } from '../../domain/document';
+import { buildPaperScene, getSceneBounds, PROJECTION_KINDS } from './paperScene';
+import type { PaperScene, ProjectionKind } from './paperScene';
+import { snapPaperPoint } from './snapping';
+import type { SnapGuide } from './snapping';
 import {
   WHEEL_ZOOM_SENSITIVITY,
   ZOOM_STEP_FACTOR,
   getVisibleGridLines,
+  screenToWorld,
   worldToScreen,
 } from './viewport';
-import type { CanvasPoint, CanvasSize } from './viewport';
+import type { CanvasPoint, CanvasSize, ViewportTransform } from './viewport';
 
 type PaperCanvasProps = {
   scene: PaperScene;
@@ -29,11 +35,22 @@ type PaperCanvasProps = {
 type ActivePointer = { x: number; y: number };
 type PanState = { pointerId: number; lastX: number; lastY: number };
 type PinchMetrics = { distance: number; midX: number; midY: number };
+type DragState = {
+  pointIds: EntityId[];
+  kind: ProjectionKind;
+  origin: Point3;
+  startPaper: PaperPoint;
+};
 type PrimaryGesture = {
   pointerId: number;
-  startX: number;
-  startY: number;
+  startCanvas: CanvasPoint;
+  startClientX: number;
+  startClientY: number;
+  lastClientX: number;
+  lastClientY: number;
+  viewport: ViewportTransform;
   hitCandidates: HitCandidate[];
+  drag: DragState | null;
 };
 type StackResolution =
   { kind: 'select'; pointId: EntityId } | { kind: 'open-selector'; pointIds: EntityId[] };
@@ -91,6 +108,43 @@ function resolveStackedHit(
   return { kind: 'open-selector', pointIds: ids };
 }
 
+function createDragState(
+  gesture: PrimaryGesture,
+  documentPoints: readonly PointEntity[],
+  selectedIds: readonly EntityId[],
+): DragState | null {
+  const resolution = resolveStackedHit(gesture.hitCandidates, selectedIds);
+  if (resolution.kind !== 'select') {
+    return null;
+  }
+  const candidate = gesture.hitCandidates.find((item) => item.pointId === resolution.pointId);
+  const found = documentPoints.find((point) => point.id === resolution.pointId);
+  if (!candidate || !found) {
+    return null;
+  }
+  const origin: Point3 = { x: found.x, y: found.y, z: found.z };
+  return {
+    pointIds: selectedIds.includes(resolution.pointId) ? [...selectedIds] : [resolution.pointId],
+    kind: candidate.kind,
+    origin,
+    startPaper: toPaper(origin)[candidate.kind],
+  };
+}
+
+function getDragTo(drag: DragState, target: PaperPoint): Point3 {
+  if (drag.pointIds.length === 1) {
+    return drag.kind === PROJECTION_KINDS.HORIZONTAL
+      ? withHorizontalProjection(drag.origin, target)
+      : withVerticalProjection(drag.origin, target);
+  }
+
+  const dx = target.x - drag.startPaper.x;
+  const dy = target.y - drag.startPaper.y;
+  return drag.kind === PROJECTION_KINDS.HORIZONTAL
+    ? { x: drag.origin.x + dx, y: drag.origin.y + dy, z: drag.origin.z }
+    : { x: drag.origin.x + dx, y: drag.origin.y, z: drag.origin.z - dy };
+}
+
 function capturePointer(element: HTMLElement, pointerId: number): void {
   try {
     element.setPointerCapture?.(pointerId);
@@ -119,10 +173,69 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
   const pinchRef = useRef<PinchMetrics | null>(null);
   const primaryRef = useRef<PrimaryGesture | null>(null);
   const spacePressedRef = useRef(false);
+  const altPressedRef = useRef(false);
+  const document = useDocumentStore((state) => state.document);
+  const dragPreview = useDocumentStore((state) => state.dragPreview);
   const [isPanning, setIsPanning] = useState(false);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [stackSelector, setStackSelector] = useState<EntityId[] | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const bounds = useMemo(() => getSceneBounds(scene), [scene]);
+  const visualScene = useMemo(
+    () => (dragPreview ? buildPaperScene(applyDragPreview(document, dragPreview)) : scene),
+    [document, dragPreview, scene],
+  );
+
+  const updateDragPreview = useCallback(
+    (
+      gesture: PrimaryGesture,
+      clientX: number,
+      clientY: number,
+      suppressSnap: boolean,
+    ): DragPreview | null => {
+      const element = containerRef.current;
+      const drag = gesture.drag;
+      if (!element || !drag) {
+        return null;
+      }
+      const cursor = screenToWorld(getCanvasPoint(element, clientX, clientY), gesture.viewport);
+      const editor = useDocumentStore.getState();
+      const { position, guides } = snapPaperPoint(
+        cursor,
+        gesture.viewport,
+        scene.projections,
+        drag.kind,
+        {
+          enabled: editor.snapEnabled && !suppressSnap,
+          excludePointIds: drag.pointIds,
+        },
+      );
+      setSnapGuides(guides);
+      const preview: DragPreview = {
+        pointIds: drag.pointIds,
+        kind: drag.kind,
+        origin: drag.origin,
+        to: getDragTo(drag, position),
+      };
+      editor.setDragPreview(preview);
+      return preview;
+    },
+    [scene],
+  );
+
+  const cancelPrimaryGesture = useCallback(() => {
+    const gesture = primaryRef.current;
+    if (!gesture) {
+      return;
+    }
+    primaryRef.current = null;
+    const element = containerRef.current;
+    if (element) {
+      releasePointer(element, gesture.pointerId);
+    }
+    useDocumentStore.getState().setDragPreview(null);
+    setSnapGuides([]);
+  }, []);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -178,11 +291,31 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
   useEffect(() => {
     const releaseSpace = () => {
       spacePressedRef.current = false;
+      altPressedRef.current = false;
       setIsSpacePressed(false);
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') {
+        altPressedRef.current = true;
+        const gesture = primaryRef.current;
+        if (gesture?.drag) {
+          updateDragPreview(gesture, gesture.lastClientX, gesture.lastClientY, true);
+        }
+        return;
+      }
+
       if (isInteractiveTarget(event.target)) {
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        if (primaryRef.current?.drag) {
+          event.preventDefault();
+          cancelPrimaryGesture();
+        } else {
+          useDocumentStore.getState().setTool(EDITOR_TOOLS.SELECT);
+        }
         return;
       }
 
@@ -210,6 +343,12 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
     const handleKeyUp = (event: KeyboardEvent) => {
       if (event.code === 'Space' || event.key === ' ') {
         releaseSpace();
+      } else if (event.key === 'Alt') {
+        altPressedRef.current = false;
+        const gesture = primaryRef.current;
+        if (gesture?.drag) {
+          updateDragPreview(gesture, gesture.lastClientX, gesture.lastClientY, event.altKey);
+        }
       }
     };
 
@@ -221,7 +360,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', releaseSpace);
     };
-  }, [bounds]);
+  }, [bounds, cancelPrimaryGesture, updateDragPreview]);
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -250,6 +389,8 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
           panRef.current = null;
           setIsPanning(false);
           primaryRef.current = null;
+          useDocumentStore.getState().setDragPreview(null);
+          setSnapGuides([]);
           pinchRef.current = getPinchMetrics(activePointersRef.current);
           return;
         }
@@ -259,53 +400,95 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         return;
       }
 
+      const viewport = useEditorStore.getState().viewport;
       const canvasPoint = getCanvasPoint(element, event.clientX, event.clientY);
-      const hitCandidates = hitTestProjections(
-        canvasPoint,
-        useEditorStore.getState().viewport,
-        scene.projections,
-      );
+      const hitCandidates = hitTestProjections(canvasPoint, viewport, scene.projections);
       capturePointer(element, event.pointerId);
       primaryRef.current = {
         pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
+        startCanvas: canvasPoint,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        lastClientX: event.clientX,
+        lastClientY: event.clientY,
+        viewport,
         hitCandidates,
+        drag: null,
       };
     },
     [scene],
   );
 
-  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = containerRef.current;
-    if (!element) {
-      return;
-    }
-
-    const pointers = activePointersRef.current;
-    if (event.pointerType === 'touch' && pointers.has(event.pointerId)) {
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    }
-
-    if (pointers.size === 2) {
-      const current = getPinchMetrics(pointers);
-      const previous = pinchRef.current;
-      if (previous && previous.distance > 0 && current.distance > 0) {
-        const anchor = getCanvasPoint(element, current.midX, current.midY);
-        const store = useEditorStore.getState();
-        store.zoomAt(anchor, current.distance / previous.distance);
-        store.pan(current.midX - previous.midX, current.midY - previous.midY);
+  const handlePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const element = containerRef.current;
+      if (!element) {
+        return;
       }
-      pinchRef.current = current;
-      return;
-    }
 
-    const pan = panRef.current;
-    if (pan && pan.pointerId === event.pointerId) {
-      useEditorStore.getState().pan(event.clientX - pan.lastX, event.clientY - pan.lastY);
-      panRef.current = { ...pan, lastX: event.clientX, lastY: event.clientY };
-    }
-  }, []);
+      const pointers = activePointersRef.current;
+      if (event.pointerType === 'touch' && pointers.has(event.pointerId)) {
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      }
+
+      if (pointers.size === 2) {
+        const current = getPinchMetrics(pointers);
+        const previous = pinchRef.current;
+        if (previous && previous.distance > 0 && current.distance > 0) {
+          const anchor = getCanvasPoint(element, current.midX, current.midY);
+          const store = useEditorStore.getState();
+          store.zoomAt(anchor, current.distance / previous.distance);
+          store.pan(current.midX - previous.midX, current.midY - previous.midY);
+        }
+        pinchRef.current = current;
+        return;
+      }
+
+      const pan = panRef.current;
+      if (pan && pan.pointerId === event.pointerId) {
+        useEditorStore.getState().pan(event.clientX - pan.lastX, event.clientY - pan.lastY);
+        panRef.current = { ...pan, lastX: event.clientX, lastY: event.clientY };
+        return;
+      }
+
+      const gesture = primaryRef.current;
+      if (gesture?.pointerId !== event.pointerId) {
+        return;
+      }
+      gesture.lastClientX = event.clientX;
+      gesture.lastClientY = event.clientY;
+
+      if (!gesture.drag) {
+        const moved = Math.hypot(
+          event.clientX - gesture.startClientX,
+          event.clientY - gesture.startClientY,
+        );
+        if (moved <= DRAG_THRESHOLD_PX || gesture.hitCandidates.length === 0) {
+          return;
+        }
+        const editor = useDocumentStore.getState();
+        const drag = createDragState(gesture, editor.document.points, editor.selectedIds);
+        if (!drag) {
+          return;
+        }
+        if (
+          drag.pointIds.length === 1 &&
+          !editor.selectedIds.includes(drag.pointIds[0] as EntityId)
+        ) {
+          editor.setSelection(drag.pointIds);
+        }
+        gesture.drag = drag;
+      }
+
+      updateDragPreview(
+        gesture,
+        event.clientX,
+        event.clientY,
+        altPressedRef.current || event.altKey,
+      );
+    },
+    [updateDragPreview],
+  );
 
   const handlePointerEnd = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -328,10 +511,25 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       }
       primaryRef.current = null;
 
+      const suppressSnap = altPressedRef.current || event.altKey;
+      if (gesture.drag) {
+        if (event.type === 'pointerup') {
+          updateDragPreview(gesture, event.clientX, event.clientY, suppressSnap);
+          useDocumentStore.getState().commitDrag();
+        } else {
+          useDocumentStore.getState().setDragPreview(null);
+        }
+        setSnapGuides([]);
+        return;
+      }
+
       if (event.type !== 'pointerup' || !element) {
         return;
       }
-      const moved = Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY);
+      const moved = Math.hypot(
+        event.clientX - gesture.startClientX,
+        event.clientY - gesture.startClientY,
+      );
       if (moved > DRAG_THRESHOLD_PX) {
         return;
       }
@@ -352,13 +550,13 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
 
       const point = pointFromPaperClick(
         getCanvasPoint(element, event.clientX, event.clientY),
-        useEditorStore.getState().viewport,
+        gesture.viewport,
         scene.projections,
-        { snapEnabled: editor.snapEnabled && !event.altKey },
+        { snapEnabled: editor.snapEnabled && !suppressSnap },
       );
       editor.createPoint(point);
     },
-    [scene],
+    [scene, updateDragPreview],
   );
 
   const grid = getVisibleGridLines(viewport, canvasSize);
@@ -377,6 +575,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       data-testid="paper-canvas"
       data-ready={ready ? 'true' : undefined}
       data-stack-selector-open={stackSelector ? 'true' : undefined}
+      data-snap-active={snapGuides.length > 0 ? 'true' : undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
@@ -472,7 +671,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         </g>
 
         <g data-layer="projections">
-          {scene.projections.map((projection) => {
+          {visualScene.projections.map((projection) => {
             const screen = worldToScreen(projection.position, viewport);
             const isHorizontal = projection.kind === PROJECTION_KINDS.HORIZONTAL;
 
@@ -499,7 +698,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         </g>
 
         <g data-layer="labels">
-          {scene.projections.map((projection) => {
+          {visualScene.projections.map((projection) => {
             const screen = worldToScreen(projection.position, viewport);
             const isHorizontal = projection.kind === PROJECTION_KINDS.HORIZONTAL;
 
