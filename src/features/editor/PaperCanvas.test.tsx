@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
 import { EXAMPLE_DOCUMENT } from './exampleDocument';
@@ -713,7 +713,9 @@ describe('PaperCanvas', () => {
   it('updates selection halos live during a drag preview', () => {
     const { container } = render(<PaperCanvas scene={SCENE} />);
     const canvas = screen.getByTestId('paper-canvas');
-    useDocumentStore.getState().setSelection(['point-a']);
+    act(() => {
+      useDocumentStore.getState().setSelection(['point-a']);
+    });
 
     pointerDown(canvas, paperScreen(2, 3));
     pointerMove(canvas, paperScreen(5.1, 4.1));
@@ -727,5 +729,83 @@ describe('PaperCanvas', () => {
     expect(Number((halos[0] as Element).getAttribute('cy'))).toBeCloseTo(horizontal.y);
 
     pointerUp(canvas, paperScreen(5.1, 4.1));
+  });
+
+  it('deletes the selection with Delete or Backspace and supports undo/redo shortcuts', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    const canvas = screen.getByTestId('paper-canvas');
+
+    clickCanvas(canvas, paperScreen(2, 3));
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);
+
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).not.toContain(
+      'point-a',
+    );
+    expect(useDocumentStore.getState().selectedIds).toEqual([]);
+    expect(useDocumentStore.getState().history.past).toHaveLength(1);
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).toContain(
+      'point-a',
+    );
+    expect(useDocumentStore.getState().history.future).toHaveLength(1);
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true, shiftKey: true });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).not.toContain(
+      'point-a',
+    );
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).toContain(
+      'point-a',
+    );
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).not.toContain(
+      'point-a',
+    );
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).toContain(
+      'point-a',
+    );
+
+    clickCanvas(canvas, paperScreen(-2, -2));
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-b']);
+    fireEvent.keyDown(window, { key: 'Backspace' });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).not.toContain(
+      'point-b',
+    );
+  });
+
+  it('ignores global edit shortcuts when focus is on an interactive target', () => {
+    render(
+      <div>
+        <button type="button" data-testid="outside-button">
+          outside
+        </button>
+        <PaperCanvas scene={SCENE} />
+      </div>,
+    );
+
+    act(() => {
+      useDocumentStore.getState().setSelection(['point-a']);
+    });
+    const button = screen.getByTestId('outside-button');
+    button.focus();
+
+    fireEvent.keyDown(button, { key: 'Delete' });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).toContain(
+      'point-a',
+    );
+
+    act(() => {
+      useDocumentStore.getState().deleteSelected();
+    });
+    expect(useDocumentStore.getState().history.past).toHaveLength(1);
+    fireEvent.keyDown(button, { key: 'z', ctrlKey: true });
+    expect(useDocumentStore.getState().document.points.map((point) => point.id)).not.toContain(
+      'point-a',
+    );
   });
 });

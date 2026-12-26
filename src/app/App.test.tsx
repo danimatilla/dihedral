@@ -2,6 +2,8 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EDITOR_TOOLS, useDocumentStore } from '../features/editor/documentStore';
+import { EXAMPLE_DOCUMENT } from '../features/editor/exampleDocument';
 import { useEditorStore } from '../features/editor/editorStore';
 import App from './App';
 
@@ -61,6 +63,15 @@ beforeEach(() => {
     activeDrawer: null,
     hasInitialFit: false,
   });
+  useDocumentStore.setState({
+    document: EXAMPLE_DOCUMENT,
+    history: { past: [], future: [], limit: 100 },
+    selectedIds: [],
+    activeTool: EDITOR_TOOLS.SELECT,
+    snapEnabled: true,
+    dragPreview: null,
+    errorMessage: null,
+  });
 });
 
 afterEach(() => {
@@ -74,6 +85,9 @@ describe('App', () => {
 
     expect(screen.getByRole('heading', { name: 'Dihedral', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ajustar vista' })).toBeInTheDocument();
+    expect(screen.getByTestId('snap-toggle')).toHaveAttribute('data-snap-enabled', 'true');
+    expect(screen.getByTestId('undo-button')).toBeDisabled();
+    expect(screen.getByTestId('redo-button')).toBeDisabled();
     expect(screen.getByTestId('zoom-readout')).toHaveTextContent('210 %');
     expect(screen.getByTestId('paper-canvas')).toHaveAttribute('data-ready', 'true');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -110,6 +124,42 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ajustar vista' }));
     expect(useEditorStore.getState().viewport.panX).toBeCloseTo(400);
     expect(useEditorStore.getState().viewport.panY).toBeCloseTo(300);
+  });
+
+  it('toggles snap and exposes undo/redo state from the document store', () => {
+    render(<App />);
+
+    const snap = screen.getByTestId('snap-toggle');
+    const undo = screen.getByTestId('undo-button');
+    const redo = screen.getByTestId('redo-button');
+
+    expect(snap).toHaveAttribute('data-snap-enabled', 'true');
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+
+    fireEvent.click(snap);
+    expect(useDocumentStore.getState().snapEnabled).toBe(false);
+    expect(snap).toHaveAttribute('data-snap-enabled', 'false');
+
+    act(() => {
+      useDocumentStore.getState().createPoint({ x: 1, y: 2, z: 0 });
+    });
+    expect(undo).toBeEnabled();
+    expect(redo).toBeDisabled();
+
+    fireEvent.click(undo);
+    expect(useDocumentStore.getState().document.points).toHaveLength(
+      EXAMPLE_DOCUMENT.points.length,
+    );
+    expect(undo).toBeDisabled();
+    expect(redo).toBeEnabled();
+
+    fireEvent.click(redo);
+    expect(useDocumentStore.getState().document.points).toHaveLength(
+      EXAMPLE_DOCUMENT.points.length + 1,
+    );
+    expect(undo).toBeEnabled();
+    expect(redo).toBeDisabled();
   });
 
   it('opens exclusive drawers in narrow mode and closes them with Cerrar, Escape and outside click', async () => {

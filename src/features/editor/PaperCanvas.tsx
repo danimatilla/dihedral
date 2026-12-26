@@ -361,6 +361,37 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         return;
       }
 
+      const undoRedo =
+        (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z';
+      if (undoRedo) {
+        event.preventDefault();
+        const editor = useDocumentStore.getState();
+        if (event.shiftKey) {
+          editor.redo();
+        } else {
+          editor.undo();
+        }
+        return;
+      }
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        useDocumentStore.getState().redo();
+        return;
+      }
+      if (
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        const editor = useDocumentStore.getState();
+        if (editor.selectedIds.length > 0) {
+          event.preventDefault();
+          editor.deleteSelected();
+        }
+        return;
+      }
+
       if (event.key === 'Escape') {
         if (primaryRef.current?.drag) {
           event.preventDefault();
@@ -382,9 +413,13 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       }
 
       const store = useEditorStore.getState();
-      if (event.key === '0' && bounds) {
+      if (event.key === '0') {
         event.preventDefault();
-        store.fitView(bounds);
+        if (bounds) {
+          store.fitView(bounds);
+        } else {
+          store.resetView();
+        }
       } else if (event.key === '+' || event.key === '=') {
         event.preventDefault();
         store.zoomAtCenter(ZOOM_STEP_FACTOR);
