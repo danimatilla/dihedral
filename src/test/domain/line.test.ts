@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EPSILON } from '../../domain/point';
-import { LINE_KINDS, LINE_PROJECTION_KINDS, createLine, toPaperLine } from '../../domain/line';
+import {
+  LINE_KINDS,
+  LINE_PROJECTION_KINDS,
+  LINE_TRACE_KINDS,
+  createLine,
+  getLineTraces,
+  toPaperLine,
+} from '../../domain/line';
 
 describe('LINE_KINDS', () => {
   it('keeps stable literal values', () => {
@@ -21,6 +28,16 @@ describe('LINE_PROJECTION_KINDS', () => {
     expect(LINE_PROJECTION_KINDS).toEqual({
       LINE: 'line',
       POINT: 'point',
+    });
+  });
+});
+
+describe('LINE_TRACE_KINDS', () => {
+  it('keeps stable literal values', () => {
+    expect(LINE_TRACE_KINDS).toEqual({
+      POINT: 'point',
+      NONE: 'none',
+      CONTAINED: 'contained',
     });
   });
 });
@@ -223,5 +240,131 @@ describe('toPaperLine', () => {
       horizontal: { kind: 'line' },
       vertical: { kind: 'line' },
     });
+  });
+});
+describe('getLineTraces', () => {
+  it('returns finite traces with plane coordinate exactly 0 and point on the line', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 3, y: 6, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    const traces = getLineTraces(line);
+
+    expect(traces).toEqual({
+      horizontal: { kind: 'point', point: { x: 3, y: 6, z: 0 } },
+      vertical: { kind: 'point', point: { x: 0, y: 0, z: 4.5 } },
+    });
+    if (traces.horizontal.kind === 'point') {
+      expect(traces.horizontal.point.z).toBe(0);
+      expect(
+        traces.horizontal.point.x === line.through.x + 1 * line.direction.x &&
+          traces.horizontal.point.y === line.through.y + 1 * line.direction.y,
+      ).toBe(true);
+    }
+    if (traces.vertical.kind === 'point') {
+      expect(traces.vertical.point.y).toBe(0);
+      expect(
+        traces.vertical.point.x === line.through.x + -0.5 * line.direction.x &&
+          traces.vertical.point.z === line.through.z + -0.5 * line.direction.z,
+      ).toBe(true);
+    }
+  });
+
+  it('returns none for a line parallel to PH but not contained in it', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 5, y: 7, z: 3 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    const traces = getLineTraces(line);
+    expect(traces.horizontal).toEqual({ kind: 'none' });
+    expect(traces.vertical.kind).toBe('point');
+    if (traces.vertical.kind === 'point') {
+      expect(traces.vertical.point.y).toBe(0);
+      expect(traces.vertical.point.x).toBeCloseTo(-0.6, 12);
+      expect(traces.vertical.point.z).toBe(3);
+    }
+  });
+
+  it('returns none for a line parallel to PV but not contained in it', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 6, y: 2, z: 8 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(getLineTraces(line)).toEqual({
+      horizontal: { kind: 'point', point: { x: -2, y: 2, z: 0 } },
+      vertical: { kind: 'none' },
+    });
+  });
+
+  it('returns contained for a line contained in PH', () => {
+    const line = createLine({ x: 1, y: 2, z: 0 }, { x: 4, y: 6, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(getLineTraces(line)).toEqual({
+      horizontal: { kind: 'contained' },
+      vertical: { kind: 'point', point: { x: -0.5, y: 0, z: 0 } },
+    });
+  });
+
+  it('returns contained for a line contained in PV', () => {
+    const line = createLine({ x: 1, y: 0, z: 2 }, { x: 4, y: 0, z: 7 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    const traces = getLineTraces(line);
+    expect(traces.vertical).toEqual({ kind: 'contained' });
+    expect(traces.horizontal.kind).toBe('point');
+    if (traces.horizontal.kind === 'point') {
+      expect(traces.horizontal.point.z).toBe(0);
+      expect(traces.horizontal.point.x).toBeCloseTo(-0.2, 12);
+      expect(traces.horizontal.point.y).toBe(0);
+    }
+  });
+
+  it('returns contained for both traces when line is contained in ground line', () => {
+    const line = createLine({ x: 1, y: 0, z: 0 }, { x: 9, y: 0, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(getLineTraces(line)).toEqual({
+      horizontal: { kind: 'contained' },
+      vertical: { kind: 'contained' },
+    });
+  });
+
+  it('returns profile line traces at the same x', () => {
+    const line = createLine({ x: 4, y: 1, z: 2 }, { x: 4, y: 5, z: -2 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(getLineTraces(line)).toEqual({
+      horizontal: { kind: 'point', point: { x: 4, y: 3, z: 0 } },
+      vertical: { kind: 'point', point: { x: 4, y: 0, z: 3 } },
+    });
+  });
+
+  it('uses custom epsilon for parallelism and containment boundaries', () => {
+    const almostParallelToPH = createLine({ x: 0, y: 0, z: 2 }, { x: 1, y: 0, z: 2.0005 });
+    const nearPH = createLine({ x: 0, y: 0, z: 0.05 }, { x: 1, y: 1, z: 0.05 });
+    const almostParallelToPV = createLine({ x: 0, y: 2, z: 0 }, { x: 1, y: 2.0005, z: 1 });
+    const nearPV = createLine({ x: 0, y: 0.05, z: 0 }, { x: 1, y: 0.05, z: 2 });
+    expect(almostParallelToPH).not.toBeNull();
+    expect(nearPH).not.toBeNull();
+    expect(almostParallelToPV).not.toBeNull();
+    expect(nearPV).not.toBeNull();
+    if (!almostParallelToPH || !nearPH || !almostParallelToPV || !nearPV) return;
+
+    expect(getLineTraces(almostParallelToPH, 0.001).horizontal).toEqual({ kind: 'none' });
+    expect(getLineTraces(almostParallelToPH, 0.0001).horizontal.kind).toBe('point');
+
+    expect(getLineTraces(nearPH, 0.001).horizontal).toEqual({ kind: 'none' });
+    expect(getLineTraces(nearPH, 0.1).horizontal).toEqual({ kind: 'contained' });
+
+    expect(getLineTraces(almostParallelToPV, 0.001).vertical).toEqual({ kind: 'none' });
+    expect(getLineTraces(almostParallelToPV, 0.0001).vertical.kind).toBe('point');
+
+    expect(getLineTraces(nearPV, 0.001).vertical).toEqual({ kind: 'none' });
+    expect(getLineTraces(nearPV, 0.1).vertical).toEqual({ kind: 'contained' });
   });
 });

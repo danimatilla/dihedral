@@ -20,6 +20,14 @@ export const LINE_PROJECTION_KINDS = {
 export type LineProjectionKind =
   (typeof LINE_PROJECTION_KINDS)[keyof typeof LINE_PROJECTION_KINDS];
 
+export const LINE_TRACE_KINDS = {
+  POINT: 'point',
+  NONE: 'none',
+  CONTAINED: 'contained',
+} as const;
+
+export type LineTraceKind = (typeof LINE_TRACE_KINDS)[keyof typeof LINE_TRACE_KINDS];
+
 export type Line3 = {
   through: Point3;
   direction: Point3; // b - a, not normalized
@@ -32,6 +40,16 @@ export type LineProjection =
 export type LineProjections = {
   horizontal: LineProjection;
   vertical: LineProjection;
+};
+
+export type LineTrace =
+  | { kind: 'point'; point: Point3 }
+  | { kind: 'none' }
+  | { kind: 'contained' };
+
+export type LineTraces = {
+  horizontal: LineTrace;
+  vertical: LineTrace;
 };
 
 function isFinitePoint(point: Point3): boolean {
@@ -97,6 +115,44 @@ export function toPaperLine(line: Line3, epsilon = DEFAULT_EPSILON): LineProject
           through: { x: line.through.x, y: normalizeZero(-line.through.z) },
           direction: { x: line.direction.x, y: normalizeZero(-line.direction.z) },
         };
+
+  return { horizontal, vertical };
+}
+
+export function getLineTraces(line: Line3, epsilon = DEFAULT_EPSILON): LineTraces {
+  const unit = getUnitDirection(line);
+
+  const horizontal: LineTrace = isNearZero(unit.z, epsilon)
+    ? isNearZero(line.through.z, epsilon)
+      ? { kind: 'contained' }
+      : { kind: 'none' }
+    : (() => {
+        const t = -line.through.z / line.direction.z;
+        return {
+          kind: 'point',
+          point: {
+            x: line.through.x + t * line.direction.x,
+            y: line.through.y + t * line.direction.y,
+            z: 0,
+          },
+        };
+      })();
+
+  const vertical: LineTrace = isNearZero(unit.y, epsilon)
+    ? isNearZero(line.through.y, epsilon)
+      ? { kind: 'contained' }
+      : { kind: 'none' }
+    : (() => {
+        const t = -line.through.y / line.direction.y;
+        return {
+          kind: 'point',
+          point: {
+            x: line.through.x + t * line.direction.x,
+            y: 0,
+            z: line.through.z + t * line.direction.z,
+          },
+        };
+      })();
 
   return { horizontal, vertical };
 }
