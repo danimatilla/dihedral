@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EPSILON } from '../../domain/point';
-import { LINE_KINDS, createLine } from '../../domain/line';
+import { LINE_KINDS, LINE_PROJECTION_KINDS, createLine, toPaperLine } from '../../domain/line';
 
 describe('LINE_KINDS', () => {
   it('keeps stable literal values', () => {
@@ -12,6 +12,15 @@ describe('LINE_KINDS', () => {
       PROFILE: 'profile',
       VERTICAL: 'vertical',
       PERPENDICULAR_TO_VERTICAL_PLANE: 'perpendicular-to-vertical-plane',
+    });
+  });
+});
+
+describe('LINE_PROJECTION_KINDS', () => {
+  it('keeps stable literal values', () => {
+    expect(LINE_PROJECTION_KINDS).toEqual({
+      LINE: 'line',
+      POINT: 'point',
     });
   });
 });
@@ -91,5 +100,128 @@ describe('createLine', () => {
     { name: 'b.z', a: { x: 0, y: 0, z: 0 }, b: { x: 1, y: 0, z: Number.NEGATIVE_INFINITY } },
   ])('returns null when $name is not finite', ({ a, b }) => {
     expect(createLine(a, b)).toBeNull();
+  });
+});
+describe('toPaperLine', () => {
+  it('projects an oblique line to two paper lines with (x,y) and (x,-z)', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 4, y: 6, z: 8 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: {
+        kind: 'line',
+        through: { x: 1, y: 2 },
+        direction: { x: 3, y: 4 },
+      },
+      vertical: {
+        kind: 'line',
+        through: { x: 1, y: -3 },
+        direction: { x: 3, y: -5 },
+      },
+    });
+  });
+
+  it('keeps projected directions not normalized', () => {
+    const line = createLine({ x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 4 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toMatchObject({
+      horizontal: { kind: 'line', direction: { x: 2, y: 0 } },
+      vertical: { kind: 'line', direction: { x: 2, y: -4 } },
+    });
+  });
+
+  it('projects a horizontal line (z constant) as two lines', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 5, y: 7, z: 3 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: { kind: 'line', through: { x: 1, y: 2 }, direction: { x: 4, y: 5 } },
+      vertical: { kind: 'line', through: { x: 1, y: -3 }, direction: { x: 4, y: 0 } },
+    });
+  });
+
+  it('projects a frontal line (y constant) as two lines', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 6, y: 2, z: 8 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: { kind: 'line', through: { x: 1, y: 2 }, direction: { x: 5, y: 0 } },
+      vertical: { kind: 'line', through: { x: 1, y: -3 }, direction: { x: 5, y: -5 } },
+    });
+  });
+
+  it('projects a line parallel to ground line as two lines parallel to LT', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 8, y: 2, z: 3 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: { kind: 'line', through: { x: 1, y: 2 }, direction: { x: 7, y: 0 } },
+      vertical: { kind: 'line', through: { x: 1, y: -3 }, direction: { x: 7, y: 0 } },
+    });
+  });
+
+  it('projects a line contained in ground line as two lines coincident with LT', () => {
+    const line = createLine({ x: 1, y: 0, z: 0 }, { x: 9, y: 0, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: { kind: 'line', through: { x: 1, y: 0 }, direction: { x: 8, y: 0 } },
+      vertical: { kind: 'line', through: { x: 1, y: 0 }, direction: { x: 8, y: 0 } },
+    });
+  });
+
+  it('projects a profile line as two vertical paper lines with same x', () => {
+    const line = createLine({ x: 4, y: 1, z: 2 }, { x: 4, y: 5, z: 9 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: { kind: 'line', through: { x: 4, y: 1 }, direction: { x: 0, y: 4 } },
+      vertical: { kind: 'line', through: { x: 4, y: -2 }, direction: { x: 0, y: -7 } },
+    });
+  });
+
+  it('collapses a vertical line horizontal projection to a point', () => {
+    const line = createLine({ x: 4, y: 2, z: 1 }, { x: 4, y: 2, z: 9 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: { kind: 'point', position: { x: 4, y: 2 } },
+      vertical: { kind: 'line', through: { x: 4, y: -1 }, direction: { x: 0, y: -8 } },
+    });
+  });
+
+  it('collapses a perpendicular-to-vertical-plane line vertical projection to a point', () => {
+    const line = createLine({ x: 4, y: 1, z: 3 }, { x: 4, y: 8, z: 3 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line)).toEqual({
+      horizontal: { kind: 'line', through: { x: 4, y: 1 }, direction: { x: 0, y: 7 } },
+      vertical: { kind: 'point', position: { x: 4, y: -3 } },
+    });
+  });
+
+  it('uses epsilon for collapse decisions', () => {
+    const line = createLine({ x: 0, y: 0, z: 0 }, { x: 0.05, y: 0, z: 1 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(toPaperLine(line, 0.1)).toMatchObject({
+      horizontal: { kind: 'point' },
+      vertical: { kind: 'line' },
+    });
+    expect(toPaperLine(line)).toMatchObject({
+      horizontal: { kind: 'line' },
+      vertical: { kind: 'line' },
+    });
   });
 });
