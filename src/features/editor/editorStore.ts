@@ -22,6 +22,7 @@ export type EditorStoreState = {
   zoomAtCenter(factor: number): void;
   fitView(bounds: SceneBounds): void;
   fitInitialView(bounds: SceneBounds): void;
+  resetView(): void;
 };
 
 const INITIAL_VIEWPORT: ViewportTransform = { zoom: 1, panX: 0, panY: 0 };
@@ -111,6 +112,8 @@ export function createEditorStore(): UseBoundStore<StoreApi<EditorStoreState>> {
         hasInitialFit: true,
       });
     },
+
+    resetView: () => set({ viewport: INITIAL_VIEWPORT, hasInitialFit: true }),
   }));
 }
 

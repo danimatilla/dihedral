@@ -1,7 +1,18 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-const EXPECTED_LAYERS = ['paper', 'grid', 'reference', 'ground-line', 'projections', 'labels'];
+const EXPECTED_LAYERS = [
+  'paper',
+  'grid',
+  'reference',
+  'ground-line',
+  'snap-guides',
+  'projections',
+  'labels',
+  'selection',
+  'marquee',
+  'stack-badges',
+];
 
 async function getZoomPercent(page: Page): Promise<number> {
   const text = await page.getByTestId('zoom-readout').innerText();
@@ -9,7 +20,9 @@ async function getZoomPercent(page: Page): Promise<number> {
 }
 
 async function getMarkerPosition(page: Page): Promise<{ x: number; y: number }> {
-  const marker = page.locator('circle[data-point-id="point-a"][data-projection="horizontal"]');
+  const marker = page.locator(
+    'g[data-layer="projections"] circle[data-point-id="point-a"][data-projection="horizontal"]',
+  );
   return {
     x: Number(await marker.getAttribute('cx')),
     y: Number(await marker.getAttribute('cy')),
@@ -87,6 +100,7 @@ test('pans with middle button and Space + primary drag but not with plain primar
   const center = await canvasCenter(page);
   const initial = await getMarkerPosition(page);
 
+  await page.getByTestId('select-tool').click();
   await page.mouse.move(center.x, center.y);
   await page.mouse.down({ button: 'left' });
   await page.mouse.move(center.x + 60, center.y + 40);

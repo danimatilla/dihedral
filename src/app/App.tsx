@@ -1,19 +1,16 @@
-﻿import { useEffect } from 'react';
+﻿import { useEffect, useMemo } from 'react';
 import { Dialog } from 'radix-ui';
+import { useDocumentStore } from '../features/editor/documentStore';
 import { useEditorStore } from '../features/editor/editorStore';
 import { InspectorPanel } from '../features/editor/InspectorPanel';
-import { EXAMPLE_DOCUMENT } from '../features/editor/exampleDocument';
 import { PaperCanvas } from '../features/editor/PaperCanvas';
 import { buildPaperScene, getSceneBounds } from '../features/editor/paperScene';
 import { ToolRail } from '../features/editor/ToolRail';
 import { Preview3DPanel } from '../features/preview3d/Preview3DPanel';
 import { useMediaQuery } from './useMediaQuery';
 import type { PanelId } from '../features/editor/editorStore';
-
-const SCENE = buildPaperScene(EXAMPLE_DOCUMENT);
-const SCENE_BOUNDS = getSceneBounds(SCENE);
 const BUTTON_CLASS =
-  'rounded border border-border bg-paper-bg px-2 py-1 text-sm text-ink hover:border-focus focus-visible:outline-2 focus-visible:outline-focus';
+  'rounded border border-border bg-paper-bg px-2 py-1 text-sm text-ink hover:border-focus focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60';
 const TITLE_CLASS = 'text-sm font-semibold text-ink';
 
 function App() {
@@ -21,6 +18,11 @@ function App() {
   const zoom = useEditorStore((state) => state.viewport.zoom);
   const desktopPanels = useEditorStore((state) => state.desktopPanels);
   const activeDrawer = useEditorStore((state) => state.activeDrawer);
+  const document = useDocumentStore((state) => state.document);
+  const history = useDocumentStore((state) => state.history);
+  const snapEnabled = useDocumentStore((state) => state.snapEnabled);
+  const scene = useMemo(() => buildPaperScene(document), [document]);
+  const bounds = useMemo(() => getSceneBounds(scene), [scene]);
 
   useEffect(() => {
     useEditorStore.getState().setIsNarrow(isNarrow);
@@ -36,13 +38,43 @@ function App() {
         <button
           type="button"
           onClick={() => {
-            if (SCENE_BOUNDS) {
-              useEditorStore.getState().fitView(SCENE_BOUNDS);
+            if (bounds) {
+              useEditorStore.getState().fitView(bounds);
+            } else {
+              useEditorStore.getState().resetView();
             }
           }}
           className={BUTTON_CLASS}
         >
           Ajustar vista
+        </button>
+        <button
+          type="button"
+          data-testid="snap-toggle"
+          data-snap-enabled={snapEnabled ? 'true' : 'false'}
+          aria-pressed={snapEnabled}
+          onClick={() => useDocumentStore.getState().toggleSnap()}
+          className={BUTTON_CLASS}
+        >
+          Imán
+        </button>
+        <button
+          type="button"
+          data-testid="undo-button"
+          disabled={history.past.length === 0}
+          onClick={() => useDocumentStore.getState().undo()}
+          className={BUTTON_CLASS}
+        >
+          Deshacer
+        </button>
+        <button
+          type="button"
+          data-testid="redo-button"
+          disabled={history.future.length === 0}
+          onClick={() => useDocumentStore.getState().redo()}
+          className={BUTTON_CLASS}
+        >
+          Rehacer
         </button>
         <span data-testid="zoom-readout" className="text-sm text-ink-muted">
           {Math.round(zoom * 100)} %
@@ -70,7 +102,7 @@ function App() {
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <ToolRail />
         <main className="min-w-0 flex-1">
-          <PaperCanvas scene={SCENE} />
+          <PaperCanvas scene={scene} />
         </main>
         {!isNarrow && (
           <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-border">
