@@ -52,6 +52,14 @@ export type LineTraces = {
   vertical: LineTrace;
 };
 
+export type LineClassification = {
+  kind: LineKind;
+  onHorizontalPlane: boolean;
+  onVerticalPlane: boolean;
+  onFirstBisector: boolean;
+  onSecondBisector: boolean;
+};
+
 function isFinitePoint(point: Point3): boolean {
   return Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z);
 }
@@ -155,4 +163,38 @@ export function getLineTraces(line: Line3, epsilon = DEFAULT_EPSILON): LineTrace
       })();
 
   return { horizontal, vertical };
+}
+
+export function classifyLine(line: Line3, epsilon = DEFAULT_EPSILON): LineClassification {
+  const unit = getUnitDirection(line);
+  const xZero = isNearZero(unit.x, epsilon);
+  const yZero = isNearZero(unit.y, epsilon);
+  const zZero = isNearZero(unit.z, epsilon);
+
+  let kind: LineKind;
+  if (!xZero && !yZero && !zZero) {
+    kind = LINE_KINDS.OBLIQUE;
+  } else if (!xZero && !yZero && zZero) {
+    kind = LINE_KINDS.HORIZONTAL;
+  } else if (!xZero && yZero && !zZero) {
+    kind = LINE_KINDS.FRONTAL;
+  } else if (!xZero && yZero && zZero) {
+    kind = LINE_KINDS.PARALLEL_TO_GROUND_LINE;
+  } else if (xZero && !yZero && !zZero) {
+    kind = LINE_KINDS.PROFILE;
+  } else if (xZero && yZero && !zZero) {
+    kind = LINE_KINDS.VERTICAL;
+  } else {
+    kind = LINE_KINDS.PERPENDICULAR_TO_VERTICAL_PLANE;
+  }
+
+  return {
+    kind,
+    onHorizontalPlane: zZero && isNearZero(line.through.z, epsilon),
+    onVerticalPlane: yZero && isNearZero(line.through.y, epsilon),
+    onFirstBisector:
+      isNearZero(line.through.y - line.through.z, epsilon) && isNearZero(unit.y - unit.z, epsilon),
+    onSecondBisector:
+      isNearZero(line.through.y + line.through.z, epsilon) && isNearZero(unit.y + unit.z, epsilon),
+  };
 }

@@ -4,6 +4,7 @@ import {
   LINE_KINDS,
   LINE_PROJECTION_KINDS,
   LINE_TRACE_KINDS,
+  classifyLine,
   createLine,
   getLineTraces,
   toPaperLine,
@@ -366,5 +367,167 @@ describe('getLineTraces', () => {
 
     expect(getLineTraces(nearPV, 0.001).vertical).toEqual({ kind: 'none' });
     expect(getLineTraces(nearPV, 0.1).vertical).toEqual({ kind: 'contained' });
+  });
+});
+describe('classifyLine', () => {
+  it('classifies an oblique line', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 4, y: 6, z: 8 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(classifyLine(line)).toEqual({
+      kind: 'oblique',
+      onHorizontalPlane: false,
+      onVerticalPlane: false,
+      onFirstBisector: false,
+      onSecondBisector: false,
+    });
+  });
+
+  it('classifies all seven directional kinds', () => {
+    const cases = [
+      {
+        kind: 'oblique',
+        line: createLine({ x: 0, y: 1, z: 2 }, { x: 1, y: 3, z: 5 }),
+      },
+      {
+        kind: 'horizontal',
+        line: createLine({ x: 0, y: 1, z: 2 }, { x: 3, y: 4, z: 2 }),
+      },
+      {
+        kind: 'frontal',
+        line: createLine({ x: 0, y: 1, z: 2 }, { x: 3, y: 1, z: 6 }),
+      },
+      {
+        kind: 'parallel-to-ground-line',
+        line: createLine({ x: 0, y: 1, z: 2 }, { x: 5, y: 1, z: 2 }),
+      },
+      {
+        kind: 'profile',
+        line: createLine({ x: 2, y: 1, z: 2 }, { x: 2, y: 4, z: 7 }),
+      },
+      {
+        kind: 'vertical',
+        line: createLine({ x: 2, y: 1, z: 2 }, { x: 2, y: 1, z: 9 }),
+      },
+      {
+        kind: 'perpendicular-to-vertical-plane',
+        line: createLine({ x: 2, y: 1, z: 2 }, { x: 2, y: 8, z: 2 }),
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      expect(testCase.line).not.toBeNull();
+      if (!testCase.line) continue;
+      expect(classifyLine(testCase.line).kind).toBe(testCase.kind);
+    }
+  });
+
+  it('is invariant to direction sign, translation, and direction scale', () => {
+    const base = createLine({ x: 1, y: 2, z: 3 }, { x: 4, y: 2, z: 8 });
+    const reversed = createLine({ x: 4, y: 2, z: 8 }, { x: 1, y: 2, z: 3 });
+    const translated = createLine({ x: 11, y: 12, z: 13 }, { x: 14, y: 12, z: 18 });
+    const scaledDirection = {
+      through: { x: 1, y: 2, z: 3 },
+      direction: { x: 30, y: 0, z: 50 },
+    };
+
+    expect(base).not.toBeNull();
+    expect(reversed).not.toBeNull();
+    expect(translated).not.toBeNull();
+    if (!base || !reversed || !translated) return;
+
+    expect(classifyLine(base)).toEqual(classifyLine(reversed));
+    expect(classifyLine(base).kind).toBe(classifyLine(translated).kind);
+    expect(classifyLine(base).kind).toBe(classifyLine(scaledDirection).kind);
+    expect(classifyLine(scaledDirection)).toMatchObject({
+      kind: 'frontal',
+      onVerticalPlane: false,
+    });
+  });
+
+  it('computes plane and bisector flags', () => {
+    const horizontalOnPH = createLine({ x: 0, y: 1, z: 0 }, { x: 2, y: 5, z: 0 });
+    const frontalOnPV = createLine({ x: 0, y: 0, z: 1 }, { x: 2, y: 0, z: 5 });
+    const onFirstBisector = createLine({ x: 0, y: 1, z: 1 }, { x: 3, y: 2, z: 2 });
+    const onSecondBisector = createLine({ x: 0, y: 1, z: -1 }, { x: 3, y: 2, z: -2 });
+
+    expect(horizontalOnPH).not.toBeNull();
+    expect(frontalOnPV).not.toBeNull();
+    expect(onFirstBisector).not.toBeNull();
+    expect(onSecondBisector).not.toBeNull();
+    if (!horizontalOnPH || !frontalOnPV || !onFirstBisector || !onSecondBisector) return;
+
+    expect(classifyLine(horizontalOnPH)).toMatchObject({
+      kind: 'horizontal',
+      onHorizontalPlane: true,
+      onVerticalPlane: false,
+    });
+    expect(classifyLine(frontalOnPV)).toMatchObject({
+      kind: 'frontal',
+      onHorizontalPlane: false,
+      onVerticalPlane: true,
+    });
+    expect(classifyLine(onFirstBisector)).toMatchObject({
+      onFirstBisector: true,
+      onSecondBisector: false,
+    });
+    expect(classifyLine(onSecondBisector)).toMatchObject({
+      onFirstBisector: false,
+      onSecondBisector: true,
+    });
+  });
+
+  it('returns all plane and bisector flags true for a line contained in ground line', () => {
+    const line = createLine({ x: 1, y: 0, z: 0 }, { x: 9, y: 0, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(classifyLine(line)).toEqual({
+      kind: 'parallel-to-ground-line',
+      onHorizontalPlane: true,
+      onVerticalPlane: true,
+      onFirstBisector: true,
+      onSecondBisector: true,
+    });
+  });
+
+  it('returns false when parallel to a plane or bisector but not contained', () => {
+    const parallelToPH = createLine({ x: 0, y: 1, z: 2 }, { x: 3, y: 4, z: 2 });
+    const parallelToPV = createLine({ x: 0, y: 2, z: 1 }, { x: 3, y: 2, z: 5 });
+    const parallelToFirstBisector = createLine({ x: 0, y: 1, z: 0 }, { x: 2, y: 3, z: 2 });
+    const parallelToSecondBisector = createLine({ x: 0, y: 1, z: 0 }, { x: 2, y: 3, z: -2 });
+
+    expect(parallelToPH).not.toBeNull();
+    expect(parallelToPV).not.toBeNull();
+    expect(parallelToFirstBisector).not.toBeNull();
+    expect(parallelToSecondBisector).not.toBeNull();
+    if (!parallelToPH || !parallelToPV || !parallelToFirstBisector || !parallelToSecondBisector) {
+      return;
+    }
+
+    expect(classifyLine(parallelToPH).onHorizontalPlane).toBe(false);
+    expect(classifyLine(parallelToPV).onVerticalPlane).toBe(false);
+    expect(classifyLine(parallelToFirstBisector).onFirstBisector).toBe(false);
+    expect(classifyLine(parallelToSecondBisector).onSecondBisector).toBe(false);
+  });
+
+  it('uses epsilon boundaries and custom epsilon', () => {
+    const almostHorizontal = createLine({ x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 0.05 });
+    const nearPH = createLine({ x: 0, y: 1, z: 0.05 }, { x: 1, y: 2, z: 0.05 });
+    const nearBisector = createLine({ x: 0, y: 1, z: 1.0005 }, { x: 1, y: 2, z: 2.0005 });
+    expect(almostHorizontal).not.toBeNull();
+    expect(nearPH).not.toBeNull();
+    expect(nearBisector).not.toBeNull();
+    if (!almostHorizontal || !nearPH || !nearBisector) return;
+
+    expect(classifyLine(almostHorizontal, 0.001).kind).toBe('oblique');
+    expect(classifyLine(almostHorizontal, 0.1).kind).toBe('horizontal');
+
+    expect(classifyLine(nearPH, 0.001).onHorizontalPlane).toBe(false);
+    expect(classifyLine(nearPH, 0.1).onHorizontalPlane).toBe(true);
+
+    expect(classifyLine(nearBisector, 0.0001).onFirstBisector).toBe(false);
+    expect(classifyLine(nearBisector, 0.001).onFirstBisector).toBe(true);
   });
 });
