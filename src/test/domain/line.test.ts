@@ -7,6 +7,7 @@ import {
   classifyLine,
   createLine,
   getLineTraces,
+  isPointOnLine,
   toPaperLine,
 } from '../../domain/line';
 
@@ -529,5 +530,55 @@ describe('classifyLine', () => {
 
     expect(classifyLine(nearBisector, 0.0001).onFirstBisector).toBe(false);
     expect(classifyLine(nearBisector, 0.001).onFirstBisector).toBe(true);
+  });
+});
+describe('isPointOnLine', () => {
+  it('returns true for points on the line with positive and negative parameters', () => {
+    const line = createLine({ x: 1, y: 2, z: 3 }, { x: 4, y: 6, z: 3 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(isPointOnLine({ x: 1, y: 2, z: 3 }, line)).toBe(true);
+    expect(isPointOnLine({ x: 4, y: 6, z: 3 }, line)).toBe(true);
+    expect(isPointOnLine({ x: 7, y: 10, z: 3 }, line)).toBe(true);
+    expect(isPointOnLine({ x: -2, y: -2, z: 3 }, line)).toBe(true);
+  });
+
+  it('returns false for a point outside the line', () => {
+    const line = createLine({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(isPointOnLine({ x: 0.5, y: 0.2, z: 0 }, line)).toBe(false);
+  });
+
+  it('accepts distance exactly equal to epsilon and rejects just above', () => {
+    const line = createLine({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    expect(isPointOnLine({ x: 5, y: DEFAULT_EPSILON, z: 0 }, line)).toBe(true);
+    expect(isPointOnLine({ x: 5, y: DEFAULT_EPSILON * 2, z: 0 }, line)).toBe(false);
+  });
+
+  it('is independent of direction scale', () => {
+    const scaledLine = {
+      through: { x: 1, y: 2, z: 3 },
+      direction: { x: 300, y: 400, z: 0 },
+    };
+
+    expect(isPointOnLine({ x: 4, y: 6, z: 3 }, scaledLine)).toBe(true);
+    expect(isPointOnLine({ x: -2, y: -2, z: 3 }, scaledLine)).toBe(true);
+    expect(isPointOnLine({ x: 1, y: 2, z: 3.1 }, scaledLine)).toBe(false);
+  });
+
+  it('uses a custom epsilon', () => {
+    const line = createLine({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+    expect(line).not.toBeNull();
+    if (!line) return;
+
+    const point = { x: 0, y: 0.05, z: 0 };
+    expect(isPointOnLine(point, line, 0.01)).toBe(false);
+    expect(isPointOnLine(point, line, 0.1)).toBe(true);
   });
 });

@@ -198,3 +198,17 @@ export function classifyLine(line: Line3, epsilon = DEFAULT_EPSILON): LineClassi
       isNearZero(line.through.y + line.through.z, epsilon) && isNearZero(unit.y + unit.z, epsilon),
   };
 }
+
+export function isPointOnLine(point: Point3, line: Line3, epsilon = DEFAULT_EPSILON): boolean {
+  const unit = getUnitDirection(line);
+  const vx = point.x - line.through.x;
+  const vy = point.y - line.through.y;
+  const vz = point.z - line.through.z;
+  const scalar = vx * unit.x + vy * unit.y + vz * unit.z;
+  const dx = vx - scalar * unit.x;
+  const dy = vy - scalar * unit.y;
+  const dz = vz - scalar * unit.z;
+  const distance = Math.hypot(dx, dy, dz);
+
+  return distance <= epsilon;
+}
