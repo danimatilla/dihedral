@@ -293,12 +293,15 @@ describe('PaperCanvas', () => {
       </>,
     );
     const before = useEditorStore.getState().viewport;
+    useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
 
     fireEvent.keyDown(screen.getByTestId('shortcut-input'), { key: '+' });
     fireEvent.keyDown(screen.getByRole('button', { name: 'Action' }), { key: '0' });
     fireEvent.keyDown(screen.getByText('Editable'), { key: '-' });
+    fireEvent.keyDown(screen.getByTestId('shortcut-input'), { key: 'Escape' });
 
     expect(useEditorStore.getState().viewport).toEqual(before);
+    expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.POINT);
   });
 
   function clickCanvas(
@@ -413,6 +416,7 @@ describe('PaperCanvas', () => {
     useDocumentStore.setState({ document: stacked });
     useDocumentStore.getState().setSelection(['p2']);
     useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+    useEditorStore.setState({ hasInitialFit: true, viewport: { zoom: 1, panX: 0, panY: 0 } });
 
     const { container } = render(<PaperCanvas scene={buildPaperScene(stacked)} />);
     const canvas = screen.getByTestId('paper-canvas');
@@ -421,11 +425,36 @@ describe('PaperCanvas', () => {
     expect(useDocumentStore.getState().document.points).toHaveLength(2);
     expect(useDocumentStore.getState().selectedIds).toEqual(['p2']);
 
-    useDocumentStore.getState().clearSelection();
+    pointerDown(canvas, paperScreen(1, 2));
+    pointerMove(canvas, paperScreen(3.1, 4.1));
+    pointerUp(canvas, paperScreen(3.1, 4.1));
+    expect(useDocumentStore.getState().document.points[1]).toEqual({
+      id: 'p2',
+      x: 3,
+      y: 4,
+      z: 0,
+    });
+
+    act(() => {
+      useDocumentStore.setState({
+        document: stacked,
+        history: { past: [], future: [], limit: 100 },
+        selectedIds: [],
+      });
+    });
     clickCanvas(canvas, paperScreen(1, 2));
     expect(canvas).toHaveAttribute('data-stack-selector-open', 'true');
     expect(useDocumentStore.getState().document.points).toHaveLength(2);
     expect(container.querySelectorAll('g[data-layer]')).toHaveLength(10);
+  });
+
+  it('returns to Select from Point with Escape when no drag is active', () => {
+    render(<PaperCanvas scene={SCENE} />);
+    useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.SELECT);
   });
 
   function pointerDown(

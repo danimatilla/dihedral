@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Document } from '../../domain/document';
 import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
 import { EXAMPLE_DOCUMENT } from './exampleDocument';
 import { InspectorPanel } from './InspectorPanel';
@@ -105,15 +106,19 @@ describe('InspectorPanel', () => {
     expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 2, y: 3, z: 2 });
   });
 
-  it('reverts an in-progress edit with Escape without committing on blur', () => {
+  it('reverts an in-progress edit with Escape without committing or changing the tool', () => {
     render(<InspectorPanel />);
     select(['point-a']);
+    act(() => {
+      useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+    });
 
     const yInput = screen.getByTestId('inspector-y');
     fireEvent.change(yInput, { target: { value: '9' } });
     fireEvent.keyDown(yInput, { key: 'Escape' });
 
     expect(yInput).toHaveValue('3');
+    expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.POINT);
     fireEvent.blur(yInput);
     expect(getPoint('point-a')).toEqual({ id: 'point-a', x: 2, y: 3, z: 2 });
     expect(useDocumentStore.getState().history.past).toHaveLength(0);
@@ -160,8 +165,29 @@ describe('InspectorPanel', () => {
       });
     });
 
+    expect(screen.getByTestId('editor-error')).toHaveTextContent(
+      'No se puede borrar: la entidad tiene dependientes.',
+    );
+  });
+
+  it('shows an alert and keeps state intact when deletion hits HAS_DEPENDENTS', () => {
+    const document: Document = {
+      ...EXAMPLE_DOCUMENT,
+      dependencies: [{ entityId: 'point-b', dependsOn: 'point-a' }],
+    };
+    act(() => {
+      useDocumentStore.setState({ document, selectedIds: ['point-a'] });
+    });
+    render(<InspectorPanel />);
+    const before = useDocumentStore.getState();
+
+    fireEvent.click(screen.getByTestId('delete-selection'));
+
     expect(screen.getByRole('alert')).toHaveTextContent(
       'No se puede borrar: la entidad tiene dependientes.',
     );
+    expect(useDocumentStore.getState().document).toEqual(before.document);
+    expect(useDocumentStore.getState().history).toEqual(before.history);
+    expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);
   });
 });

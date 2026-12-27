@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyDocument } from '../domain/document';
 import { EDITOR_TOOLS, useDocumentStore } from '../features/editor/documentStore';
 import { EXAMPLE_DOCUMENT } from '../features/editor/exampleDocument';
 import { useEditorStore } from '../features/editor/editorStore';
@@ -200,6 +201,21 @@ describe('App', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(useEditorStore.getState().activeDrawer).toBeNull();
     expect(useEditorStore.getState().desktopPanels).toEqual({ inspector: true, preview3d: true });
+  });
+
+  it('resets the viewport when fitting an empty document', () => {
+    act(() => {
+      useDocumentStore.setState({ document: createEmptyDocument() });
+    });
+    render(<App />);
+
+    useEditorStore.getState().pan(100, 50);
+    fireEvent.click(screen.getByRole('button', { name: 'Ajustar vista' }));
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
+
+    useEditorStore.getState().pan(80, 20);
+    fireEvent.keyDown(window, { key: '0' });
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
   });
 
   it('closes the active drawer when switching layout modes and preserves desktop panels', () => {

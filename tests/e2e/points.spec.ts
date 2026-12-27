@@ -114,22 +114,28 @@ async function setInspectorAxis(page: Page, axis: 'x' | 'y' | 'z', value: string
   await input.press('Enter');
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByTestId('paper-canvas')).toHaveAttribute('data-ready', 'true');
-});
+const runtimeErrors = new WeakMap<Page, string[]>();
 
-test('creates points in PH, PV and on LT, selects and edits them, and resets on reload', async ({
-  page,
-}) => {
+test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
+  runtimeErrors.set(page, errors);
   page.on('console', (message) => {
     if (message.type() === 'error') {
       errors.push(message.text());
     }
   });
   page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.getByTestId('paper-canvas')).toHaveAttribute('data-ready', 'true');
+});
 
+test.afterEach(({ page }) => {
+  expect(runtimeErrors.get(page)).toEqual([]);
+});
+
+test('creates points in PH, PV and on LT, selects and edits them, and resets on reload', async ({
+  page,
+}) => {
   await page.getByTestId('point-tool').click();
 
   await clickPaper(page, { x: 1.08, y: 2.08 }); // PH (below LT)
@@ -157,13 +163,9 @@ test('creates points in PH, PV and on LT, selects and edits them, and resets on 
     page.locator('g[data-layer="projections"] circle[data-projection="horizontal"]'),
   ).toHaveCount(7);
   await expect(page.getByTestId('inspector-x')).toHaveCount(0);
-  expect(errors).toEqual([]);
 });
 
 test('snaps to grid, LT and existing projection and Alt suppresses snapping', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-
   await page.getByTestId('point-tool').click();
 
   // grid snap
@@ -184,14 +186,9 @@ test('snaps to grid, LT and existing projection and Alt suppresses snapping', as
   expect(Math.abs(unsnapped.x - 1.3)).toBeLessThan(0.15);
   expect(Math.abs(unsnapped.y - 1.3)).toBeLessThan(0.15);
   expect(unsnapped.z).toBe(0);
-
-  expect(errors).toEqual([]);
 });
 
 test('supports selection, marquee, multi-drag, delete and undo/redo', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-
   await clickMarker(page, 'point-a', 'horizontal');
   expect(await readInspector(page)).toEqual({ x: 2, y: 3, z: 2 });
   await expect(page.locator('[data-testid="selection-halo"]')).toHaveCount(2);
@@ -237,14 +234,9 @@ test('supports selection, marquee, multi-drag, delete and undo/redo', async ({ p
   await expect(page.locator('g[data-layer="projections"] [data-point-id="point-a"]')).toHaveCount(
     0,
   );
-
-  expect(errors).toEqual([]);
 });
 
 test('disambiguates stacked projections with a selector', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-
   await page.getByTestId('point-tool').click();
   await clickPaper(page, { x: -3.08, y: 1.08 });
   expect(await readInspector(page)).toEqual({ x: -3, y: 1, z: 0 });
@@ -272,6 +264,4 @@ test('disambiguates stacked projections with a selector', async ({ page }) => {
   await expect(page.getByTestId('inspector-x')).toHaveValue('-3');
   await expect(page.getByTestId('inspector-y')).toHaveValue('1');
   await expect(page.getByTestId('inspector-z')).toHaveValue('0');
-
-  expect(errors).toEqual([]);
 });
