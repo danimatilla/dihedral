@@ -2,9 +2,9 @@
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
-import { EXAMPLE_DOCUMENT } from './exampleDocument';
-import { ToolRail } from './ToolRail';
+import { EDITOR_TOOLS, useDocumentStore } from '../../features/editor/documentStore';
+import { EXAMPLE_DOCUMENT } from '../../features/editor/exampleDocument';
+import { ToolRail } from '../../components/ToolRail';
 
 beforeEach(() => {
   useDocumentStore.setState({

@@ -3,9 +3,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Document } from '../../domain/document';
-import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
-import { EXAMPLE_DOCUMENT } from './exampleDocument';
-import { InspectorPanel } from './InspectorPanel';
+import { EDITOR_TOOLS, useDocumentStore } from '../../features/editor/documentStore';
+import { EXAMPLE_DOCUMENT } from '../../features/editor/exampleDocument';
+import { InspectorPanel } from '../../components/InspectorPanel';
 
 beforeEach(() => {
   useDocumentStore.setState({

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECTION_KINDS } from './paperScene';
-import type { ProjectionKind, SceneProjection } from './paperScene';
-import { SNAP_RADIUS_PX, snapPaperPoint } from './snapping';
-import type { ViewportTransform } from './viewport';
+import { PROJECTION_KINDS } from '../../../features/editor/paperScene';
+import type { ProjectionKind, SceneProjection } from '../../../features/editor/paperScene';
+import { SNAP_RADIUS_PX, snapPaperPoint } from '../../../features/editor/snapping';
+import type { ViewportTransform } from '../../../features/editor/viewport';
 
 const VIEWPORT: ViewportTransform = { zoom: 1, panX: 0, panY: 0 };
 const RADIUS = SNAP_RADIUS_PX / 40;

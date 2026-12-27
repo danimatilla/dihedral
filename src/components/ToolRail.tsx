@@ -1,5 +1,5 @@
-import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
-import type { EditorTool } from './documentStore';
+import { EDITOR_TOOLS, useDocumentStore } from '../features/editor/documentStore';
+import type { EditorTool } from '../features/editor/documentStore';
 
 const ENABLED_TOOLS: { label: string; id: EditorTool; testId: string }[] = [
   { label: 'Seleccionar', id: EDITOR_TOOLS.SELECT, testId: 'select-tool' },

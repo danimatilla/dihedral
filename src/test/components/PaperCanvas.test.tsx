@@ -2,12 +2,12 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EDITOR_TOOLS, useDocumentStore } from './documentStore';
-import { EXAMPLE_DOCUMENT } from './exampleDocument';
-import { useEditorStore } from './editorStore';
-import { DRAG_THRESHOLD_PX } from './hitTesting';
-import { PaperCanvas } from './PaperCanvas';
-import { buildPaperScene, getSceneBounds } from './paperScene';
+import { EDITOR_TOOLS, useDocumentStore } from '../../features/editor/documentStore';
+import { EXAMPLE_DOCUMENT } from '../../features/editor/exampleDocument';
+import { useEditorStore } from '../../features/editor/editorStore';
+import { DRAG_THRESHOLD_PX } from '../../features/editor/hitTesting';
+import { PaperCanvas } from '../../components/PaperCanvas';
+import { buildPaperScene, getSceneBounds } from '../../features/editor/paperScene';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
@@ -16,7 +16,7 @@ import {
   panBy,
   worldToScreen,
   zoomAt,
-} from './viewport';
+} from '../../features/editor/viewport';
 
 const SCENE = buildPaperScene(EXAMPLE_DOCUMENT);
 const SIZE = { width: 800, height: 600 };

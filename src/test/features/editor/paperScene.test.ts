@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseDocument } from '../../domain/document-schema';
-import { toPaper } from '../../domain/point';
-import { EXAMPLE_DOCUMENT } from './exampleDocument';
-import { buildPaperScene, getSceneBounds, pointLetter } from './paperScene';
+import { parseDocument } from '../../../domain/document-schema';
+import { toPaper } from '../../../domain/point';
+import { EXAMPLE_DOCUMENT } from '../../../features/editor/exampleDocument';
+import { buildPaperScene, getSceneBounds, pointLetter } from '../../../features/editor/paperScene';
 
 describe('exampleDocument', () => {
   it('is a valid v2 document', () => {

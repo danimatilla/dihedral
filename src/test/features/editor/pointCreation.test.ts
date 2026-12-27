@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECTION_KINDS } from './paperScene';
-import type { SceneProjection } from './paperScene';
-import { pointFromPaperClick } from './pointCreation';
-import { SNAP_RADIUS_PX } from './snapping';
-import type { ViewportTransform } from './viewport';
-import { worldToScreen } from './viewport';
+import { PROJECTION_KINDS } from '../../../features/editor/paperScene';
+import type { SceneProjection } from '../../../features/editor/paperScene';
+import { pointFromPaperClick } from '../../../features/editor/pointCreation';
+import { SNAP_RADIUS_PX } from '../../../features/editor/snapping';
+import type { ViewportTransform } from '../../../features/editor/viewport';
+import { worldToScreen } from '../../../features/editor/viewport';
 
 const VIEWPORT: ViewportTransform = { zoom: 1, panX: 400, panY: 300 };
 const RADIUS = SNAP_RADIUS_PX / 40;

@@ -7,27 +7,31 @@ import {
   useState,
 } from 'react';
 import { Popover } from 'radix-ui';
-import type { EntityId, PointEntity } from '../../domain/document';
-import { toPaper, withHorizontalProjection, withVerticalProjection } from '../../domain/point';
-import type { PaperPoint, Point3 } from '../../domain/point';
-import { applyDragPreview, EDITOR_TOOLS, useDocumentStore } from './documentStore';
-import type { DragPreview } from './documentStore';
-import { useEditorStore } from './editorStore';
-import { DRAG_THRESHOLD_PX, getMarqueeSelection, hitTestProjections } from './hitTesting';
-import type { HitCandidate } from './hitTesting';
-import { pointFromPaperClick } from './pointCreation';
-import { buildPaperScene, getSceneBounds, PROJECTION_KINDS } from './paperScene';
-import type { PaperScene, ProjectionKind, SceneProjection } from './paperScene';
-import { snapPaperPoint } from './snapping';
-import type { SnapGuide } from './snapping';
+import type { EntityId, PointEntity } from '../domain/document';
+import { toPaper, withHorizontalProjection, withVerticalProjection } from '../domain/point';
+import type { PaperPoint, Point3 } from '../domain/point';
+import { applyDragPreview, EDITOR_TOOLS, useDocumentStore } from '../features/editor/documentStore';
+import type { DragPreview } from '../features/editor/documentStore';
+import { useEditorStore } from '../features/editor/editorStore';
+import {
+  DRAG_THRESHOLD_PX,
+  getMarqueeSelection,
+  hitTestProjections,
+} from '../features/editor/hitTesting';
+import type { HitCandidate } from '../features/editor/hitTesting';
+import { pointFromPaperClick } from '../features/editor/pointCreation';
+import { buildPaperScene, getSceneBounds, PROJECTION_KINDS } from '../features/editor/paperScene';
+import type { PaperScene, ProjectionKind, SceneProjection } from '../features/editor/paperScene';
+import { snapPaperPoint } from '../features/editor/snapping';
+import type { SnapGuide } from '../features/editor/snapping';
 import {
   WHEEL_ZOOM_SENSITIVITY,
   ZOOM_STEP_FACTOR,
   getVisibleGridLines,
   screenToWorld,
   worldToScreen,
-} from './viewport';
-import type { CanvasPoint, CanvasSize, ViewportTransform } from './viewport';
+} from '../features/editor/viewport';
+import type { CanvasPoint, CanvasSize, ViewportTransform } from '../features/editor/viewport';
 
 type PaperCanvasProps = {
   scene: PaperScene;

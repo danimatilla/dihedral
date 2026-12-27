@@ -10,7 +10,7 @@ import {
   screenToWorld,
   worldToScreen,
   zoomAt,
-} from './viewport';
+} from '../../../features/editor/viewport';
 
 describe('world/screen transforms', () => {
   it('round-trips paper <-> screen', () => {

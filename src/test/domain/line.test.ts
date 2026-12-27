@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EPSILON } from './point';
-import { LINE_KINDS, createLine } from './line';
+import { DEFAULT_EPSILON } from '../../domain/point';
+import { LINE_KINDS, createLine } from '../../domain/line';
 
 describe('LINE_KINDS', () => {
   it('keeps stable literal values', () => {

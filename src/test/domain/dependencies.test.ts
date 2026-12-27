@@ -5,7 +5,7 @@ import {
   getPropagationOrder,
   getTransitiveDependents,
   type DependencyEdge,
-} from './dependencies';
+} from '../../domain/dependencies';
 
 function edge(entityId: string, dependsOn: string): DependencyEdge {
   return { entityId, dependsOn };
