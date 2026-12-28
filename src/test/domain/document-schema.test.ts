@@ -1,6 +1,11 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { createEmptyDocument, DOMAIN_ERROR_CODES, SCHEMA_VERSION, type Document } from './document';
-import { migrateDocument, parseDocument, serializeDocument } from './document-schema';
+import {
+  createEmptyDocument,
+  DOMAIN_ERROR_CODES,
+  SCHEMA_VERSION,
+  type Document,
+} from '../../domain/document';
+import { migrateDocument, parseDocument, serializeDocument } from '../../domain/document-schema';
 
 function expectOk<T>(result: { ok: true; value: T } | { ok: false; error: unknown }): T {
   expect(result.ok).toBe(true);

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { EntityId } from '../../domain/document';
-import type { Point3 } from '../../domain/point';
-import { useDocumentStore } from './documentStore';
+import type { EntityId } from '../domain/document';
+import type { Point3 } from '../domain/point';
+import { useDocumentStore } from '../features/editor/documentStore';
 
 type InspectorPanelProps = {
   title?: ReactNode;

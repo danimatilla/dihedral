@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buildPaperScene, PROJECTION_KINDS } from './paperScene';
-import type { SceneProjection } from './paperScene';
+import { buildPaperScene, PROJECTION_KINDS } from '../../../features/editor/paperScene';
+import type { SceneProjection } from '../../../features/editor/paperScene';
 import {
   getMarqueeSelection,
   HIT_TEST_RADIUS_PX,
   hitTestProjections,
   MARQUEE_MIN_SIZE_PX,
-} from './hitTesting';
-import type { ViewportTransform } from './viewport';
-import { worldToScreen } from './viewport';
+} from '../../../features/editor/hitTesting';
+import type { ViewportTransform } from '../../../features/editor/viewport';
+import { worldToScreen } from '../../../features/editor/viewport';
 
 const VIEWPORT: ViewportTransform = { zoom: 1, panX: 0, panY: 0 };
 

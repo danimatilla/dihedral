@@ -2,11 +2,11 @@
 import { Dialog } from 'radix-ui';
 import { useDocumentStore } from '../features/editor/documentStore';
 import { useEditorStore } from '../features/editor/editorStore';
-import { InspectorPanel } from '../features/editor/InspectorPanel';
-import { PaperCanvas } from '../features/editor/PaperCanvas';
+import { InspectorPanel } from '../components/InspectorPanel';
+import { PaperCanvas } from '../components/PaperCanvas';
 import { buildPaperScene, getSceneBounds } from '../features/editor/paperScene';
-import { ToolRail } from '../features/editor/ToolRail';
-import { Preview3DPanel } from '../features/preview3d/Preview3DPanel';
+import { ToolRail } from '../components/ToolRail';
+import { Preview3DPanel } from '../components/Preview3DPanel';
 import { useMediaQuery } from './useMediaQuery';
 import type { PanelId } from '../features/editor/editorStore';
 const BUTTON_CLASS =

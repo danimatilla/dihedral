@@ -17,7 +17,7 @@ import {
   type DomainResult,
   type EntityId,
   type RecomputeEntity,
-} from './document';
+} from '../../domain/document';
 
 function expectOk<T>(result: DomainResult<T>): T {
   expect(result.ok).toBe(true);

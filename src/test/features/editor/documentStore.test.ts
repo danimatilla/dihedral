@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { COMMAND_TYPES, createEmptyDocument } from '../../domain/document';
-import type { Document } from '../../domain/document';
-import { applyDragPreview, createDocumentStore } from './documentStore';
-import { EXAMPLE_DOCUMENT } from './exampleDocument';
+import { COMMAND_TYPES, createEmptyDocument } from '../../../domain/document';
+import type { Document } from '../../../domain/document';
+import { applyDragPreview, createDocumentStore } from '../../../features/editor/documentStore';
+import { EXAMPLE_DOCUMENT } from '../../../features/editor/exampleDocument';
 
 function createDocument(): Document {
   return {

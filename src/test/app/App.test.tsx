@@ -2,11 +2,11 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyDocument } from '../domain/document';
-import { EDITOR_TOOLS, useDocumentStore } from '../features/editor/documentStore';
-import { EXAMPLE_DOCUMENT } from '../features/editor/exampleDocument';
-import { useEditorStore } from '../features/editor/editorStore';
-import App from './App';
+import { createEmptyDocument } from '../../domain/document';
+import { EDITOR_TOOLS, useDocumentStore } from '../../features/editor/documentStore';
+import { EXAMPLE_DOCUMENT } from '../../features/editor/exampleDocument';
+import { useEditorStore } from '../../features/editor/editorStore';
+import App from '../../app/App';
 
 class ResizeObserverStub {
   private readonly callback: ResizeObserverCallback;

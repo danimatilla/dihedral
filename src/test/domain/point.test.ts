@@ -11,7 +11,7 @@ import {
   withVerticalProjection,
   type PaperPoint,
   type Point3,
-} from './point';
+} from '../../domain/point';
 
 const projectionCases: Array<{ name: string; point: Point3 }> = [
   { name: 'first quadrant', point: { x: 3, y: 2, z: 4 } },

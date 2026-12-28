@@ -57,10 +57,11 @@ src/
     preview3d/  # escena 3D y animación de plegado
     files/      # abrir, guardar, exportar, autoguardado
   platform/     # adaptadores web/escritorio (archivos, almacenamiento)
-  components/   # componentes UI reutilizables
+  components/   # vistas React reutilizables
   styles/       # estilos globales y tokens
+  test/         # tests unitarios e integración (Vitest), estructura espejo de src/
 src-tauri/      # shell de escritorio Tauri 2
-tests/          # pruebas end-to-end
+tests/          # pruebas end-to-end (Playwright)
 docs/           # roadmap, arquitectura y decisiones
 ```
 
@@ -90,6 +91,7 @@ docs/           # roadmap, arquitectura y decisiones
 - UI y documentación del repositorio en español; título y descripción de PR en inglés.
 - Preferir funciones pequeñas, puras y nombres claros.
 - No duplicar lógica geométrica entre 2D y 3D: centralizar en `domain`.
+- Vistas React reutilizables en `src/components/`; `src/features/` contiene la lógica/estado de cada feature (no vistas genéricas).
 - Mantener el formato `.dihedral` compatible mediante migraciones de versión.
 - No depender de File System Access API como única ruta de archivos; mantener fallback web compatible.
 - Mantener el layout usable en ventanas estrechas; la experiencia principal es de escritorio.
@@ -97,6 +99,8 @@ docs/           # roadmap, arquitectura y decisiones
 ## Tests
 
 - Añadir tests unitarios para toda lógica nueva en `src/domain/`.
+- Tests unitarios e integración (Vitest) en `src/test/`, con estructura espejo de `src/` (p. ej. `src/domain/foo.ts` -> `src/test/domain/foo.test.ts`).
+- Tests end-to-end (Playwright) en `tests/e2e/`.
 - Cubrir casos normales y límites: puntos en PH/PV/LT, rectas paralelas/perpendiculares a LT, planos degenerados, pertenencias límite.
 - Añadir tests E2E para flujos críticos cuando exista la UI: crear entidades, deshacer/rehacer, guardar/abrir, exportar.
 - Ejecutar E2E en Chromium, Firefox y WebKit cuando el flujo esté disponible.

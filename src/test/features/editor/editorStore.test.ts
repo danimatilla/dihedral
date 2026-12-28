@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createEditorStore } from './editorStore';
-import type { EditorStoreState } from './editorStore';
+import { createEditorStore } from '../../../features/editor/editorStore';
+import type { EditorStoreState } from '../../../features/editor/editorStore';
 
 const BOUNDS = { minX: -4, maxX: 4, minY: -3, maxY: 3 };
 const SIZE = { width: 800, height: 600 };
