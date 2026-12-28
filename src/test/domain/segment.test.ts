@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createSegment, getSegmentLength, getSegmentProjections } from '../../domain/segment';
+import { DEFAULT_EPSILON } from '../../domain/point';
+import {
+  createSegment,
+  getSegmentLength,
+  getSegmentProjections,
+  isPointOnSegment,
+} from '../../domain/segment';
 
 describe('createSegment', () => {
   it('creates a segment with new start/end copies', () => {
@@ -117,5 +123,66 @@ describe('getSegmentLength', () => {
     if (!segment) return;
 
     expect(getSegmentLength(segment)).toBe(0);
+  });
+});
+describe('isPointOnSegment', () => {
+  it('includes endpoints and interior points', () => {
+    const segment = createSegment({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 });
+    expect(segment).not.toBeNull();
+    if (!segment) return;
+
+    expect(isPointOnSegment({ x: 0, y: 0, z: 0 }, segment)).toBe(true);
+    expect(isPointOnSegment({ x: 10, y: 0, z: 0 }, segment)).toBe(true);
+    expect(isPointOnSegment({ x: 4, y: 0, z: 0 }, segment)).toBe(true);
+  });
+
+  it('rejects collinear points beyond each endpoint', () => {
+    const segment = createSegment({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 });
+    expect(segment).not.toBeNull();
+    if (!segment) return;
+
+    expect(isPointOnSegment({ x: -1, y: 0, z: 0 }, segment)).toBe(false);
+    expect(isPointOnSegment({ x: 11, y: 0, z: 0 }, segment)).toBe(false);
+  });
+
+  it('rejects points off the line even if projection interval overlaps', () => {
+    const segment = createSegment({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 });
+    expect(segment).not.toBeNull();
+    if (!segment) return;
+
+    expect(isPointOnSegment({ x: 5, y: 1, z: 0 }, segment)).toBe(false);
+  });
+
+  it('accepts endpoint tolerance and rejects just outside epsilon', () => {
+    const segment = createSegment({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 });
+    expect(segment).not.toBeNull();
+    if (!segment) return;
+
+    expect(isPointOnSegment({ x: -DEFAULT_EPSILON, y: 0, z: 0 }, segment)).toBe(true);
+    expect(isPointOnSegment({ x: -DEFAULT_EPSILON * 2, y: 0, z: 0 }, segment)).toBe(false);
+    expect(isPointOnSegment({ x: 10 + DEFAULT_EPSILON, y: 0, z: 0 }, segment)).toBe(true);
+  });
+
+  it('treats a zero-length segment as a point with epsilon radius', () => {
+    const segment = createSegment({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    expect(segment).not.toBeNull();
+    if (!segment) return;
+
+    expect(isPointOnSegment({ x: 0, y: 0, z: 0 }, segment)).toBe(true);
+    expect(isPointOnSegment({ x: DEFAULT_EPSILON, y: 0, z: 0 }, segment)).toBe(true);
+    expect(isPointOnSegment({ x: DEFAULT_EPSILON * 2, y: 0, z: 0 }, segment)).toBe(false);
+  });
+
+  it('uses a custom epsilon', () => {
+    const segment = createSegment({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+    const degenerate = createSegment({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    expect(segment).not.toBeNull();
+    expect(degenerate).not.toBeNull();
+    if (!segment || !degenerate) return;
+
+    expect(isPointOnSegment({ x: 1.05, y: 0, z: 0 }, segment, 0.01)).toBe(false);
+    expect(isPointOnSegment({ x: 1.05, y: 0, z: 0 }, segment, 0.1)).toBe(true);
+    expect(isPointOnSegment({ x: 0.05, y: 0, z: 0 }, degenerate, 0.01)).toBe(false);
+    expect(isPointOnSegment({ x: 0.05, y: 0, z: 0 }, degenerate, 0.1)).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import type { PaperPoint, Point3 } from './point';
+import { DEFAULT_EPSILON, type PaperPoint, type Point3 } from './point';
 
 export type Segment3 = {
   start: Point3;
@@ -49,4 +49,31 @@ export function getSegmentLength(segment: Segment3): number {
     segment.end.y - segment.start.y,
     segment.end.z - segment.start.z,
   );
+}
+
+export function isPointOnSegment(
+  point: Point3,
+  segment: Segment3,
+  epsilon = DEFAULT_EPSILON,
+): boolean {
+  const dx = segment.end.x - segment.start.x;
+  const dy = segment.end.y - segment.start.y;
+  const dz = segment.end.z - segment.start.z;
+  const length = Math.hypot(dx, dy, dz);
+
+  const vx = point.x - segment.start.x;
+  const vy = point.y - segment.start.y;
+  const vz = point.z - segment.start.z;
+
+  if (length <= epsilon) {
+    return Math.hypot(vx, vy, vz) <= epsilon;
+  }
+
+  const ux = dx / length;
+  const uy = dy / length;
+  const uz = dz / length;
+  const scalar = vx * ux + vy * uy + vz * uz;
+  const distance = Math.hypot(vx - scalar * ux, vy - scalar * uy, vz - scalar * uz);
+
+  return distance <= epsilon && scalar >= -epsilon && scalar <= length + epsilon;
 }
