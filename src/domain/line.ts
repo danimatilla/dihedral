@@ -17,8 +17,7 @@ export const LINE_PROJECTION_KINDS = {
   POINT: 'point',
 } as const;
 
-export type LineProjectionKind =
-  (typeof LINE_PROJECTION_KINDS)[keyof typeof LINE_PROJECTION_KINDS];
+export type LineProjectionKind = (typeof LINE_PROJECTION_KINDS)[keyof typeof LINE_PROJECTION_KINDS];
 
 export const LINE_TRACE_KINDS = {
   POINT: 'point',
@@ -42,10 +41,7 @@ export type LineProjections = {
   vertical: LineProjection;
 };
 
-export type LineTrace =
-  | { kind: 'point'; point: Point3 }
-  | { kind: 'none' }
-  | { kind: 'contained' };
+export type LineTrace = { kind: 'point'; point: Point3 } | { kind: 'none' } | { kind: 'contained' };
 
 export type LineTraces = {
   horizontal: LineTrace;

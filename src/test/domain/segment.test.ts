@@ -50,7 +50,11 @@ describe('createSegment', () => {
       end: { x: 1, y: 0, z: 0 },
     },
     { name: 'end.x', start: { x: 0, y: 0, z: 0 }, end: { x: Number.NaN, y: 0, z: 0 } },
-    { name: 'end.y', start: { x: 0, y: 0, z: 0 }, end: { x: 1, y: Number.POSITIVE_INFINITY, z: 0 } },
+    {
+      name: 'end.y',
+      start: { x: 0, y: 0, z: 0 },
+      end: { x: 1, y: Number.POSITIVE_INFINITY, z: 0 },
+    },
     {
       name: 'end.z',
       start: { x: 0, y: 0, z: 0 },
