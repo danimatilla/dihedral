@@ -127,3 +127,11 @@ docs/           # roadmap, arquitectura y decisiones
 - [docs/ROADMAP.md](./docs/ROADMAP.md)
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
 - [docs/DECISIONS.md](./docs/DECISIONS.md)
+
+## graphify (opcional, solo desarrollo)
+
+- Graphify es una herramienta de contexto para agentes, no una dependencia de la aplicación. El grafo se genera en local en `graphify-out/` y está ignorado por git.
+- Instalación: `uv tool install graphifyy` y `graphify install --platform opencode --project`. El skill y el plugin de OpenCode están en `.opencode/`; son archivos generados, no editar a mano.
+- Si `graphify-out/graph.json` existe, antes de buscar o leer código para una pregunta sobre el repositorio usar `graphify query "<pregunta>"`, `graphify explain "<concepto>"` o `graphify path "<A>" "<B>"`, e incluir esta regla en cada subagente que explore código. Leer los archivos solo en las líneas indicadas por el grafo. Si el grafo no existe o el CLI no está disponible, continuar con la búsqueda normal.
+- Tras modificar código, ejecutar `graphify update .` (solo AST, sin llamadas a modelos). Para crear el grafo desde cero: `graphify extract . --code-only` (sin envío de documentación ni claves API).
+- No versionar `graphify-out/` ni incluirlo en PRs; es un artefacto local y puede quedar desactualizado.

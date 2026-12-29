@@ -72,6 +72,20 @@ En CI, el job `e2e` de `.github/workflows/ci.yml` instala los navegadores con `-
 
 > La versión de escritorio (Tauri) llegará en una fase posterior.
 
+## Contexto para agentes (Graphify)
+
+Graphify es una herramienta opcional de desarrollo para que OpenCode y otros agentes consulten un grafo del código. No forma parte de la aplicación ni de CI.
+
+Requisitos: `uv` instalado. Puesta en marcha:
+
+```bash
+uv tool install graphifyy
+graphify install --platform opencode --project
+graphify extract . --code-only
+```
+
+`graphify-out/` se genera en local y está ignorado por git. Tras cambios en el código, ejecutar `graphify update .`. Para consultar el grafo: `graphify query "<pregunta>"`, `graphify explain "<concepto>"` o `graphify path "<A>" "<B>"`. El modo `--code-only` analiza solo código en local, sin claves API ni llamadas a modelos.
+
 ## Privacidad
 
 Dihedral es local-first:

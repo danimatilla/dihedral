@@ -38,3 +38,6 @@ src-tauri/gen/schemas/
 # Local temp
 *.tmp
 *.swp
+
+# Graphify (local knowledge graph for agents)
+graphify-out/
