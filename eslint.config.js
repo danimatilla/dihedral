@@ -8,7 +8,14 @@ import tseslint from 'typescript-eslint';
 const TYPE_CHECKED_FILES = ['src/**/*.{ts,tsx}', 'playwright.config.ts', 'tests/e2e/**/*.ts'];
 
 export default defineConfig(
-  globalIgnores(['dist/', 'coverage/', 'playwright-report/', 'test-results/']),
+  globalIgnores([
+    'dist/',
+    'coverage/',
+    'playwright-report/',
+    'test-results/',
+    'graphify-out/',
+    '.opencode/plugins/',
+  ]),
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked.map((config) => ({
     ...config,

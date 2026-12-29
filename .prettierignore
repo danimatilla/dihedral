@@ -3,5 +3,7 @@ coverage/
 playwright-report/
 test-results/
 .playwright-mcp/
+graphify-out/
+.opencode/plugins/
 package-lock.json
 *.md
