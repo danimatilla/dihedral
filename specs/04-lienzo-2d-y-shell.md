@@ -1,7 +1,7 @@
-# SPEC 05 — Fase 4: lienzo 2D y shell
+# SPEC 04 — Fase 4: lienzo 2D y shell
 
 > **Status:** Implemented
-> **Depends on:** SPEC 01, SPEC 02, SPEC 04
+> **Depends on:** SPEC 00, SPEC 01, SPEC 03
 > **Date:** 2026-12-23
 > **Objective:** Montar el shell responsive del editor con un lienzo SVG navegable que renderiza el documento de ejemplo de solo lectura, y verificar carga, render y navegación con smoke E2E en Chromium, Firefox y WebKit.
 
@@ -18,7 +18,7 @@ Las fases 0 a 3 dejan el tooling, el dominio de puntos, el documento v2 y el gra
 - Layout responsive: en ventanas de 1024 px o más, barra superior, raíl de herramientas, lienzo y columna derecha; por debajo de 1024 px, inspector y Vista 3D se abren como drawers superpuestos desde la barra superior; por debajo de 640 px, el raíl de herramientas pasa a tira horizontal. Sin scroll horizontal de página a 360 px.
 - Estado de UI con Zustand solo en memoria: zoom, paneo, tamaño del lienzo, visibilidad de paneles y drawer activo. Sin persistencia entre recargas.
 - Documento de ejemplo de solo lectura en `src/features/editor/exampleDocument.ts` como `Document` v2 con siete puntos que cubren los cuatro cuadrantes, PH, PV, LT y un punto en el segundo bisector.
-- Modelo de escena 2D puro en `src/features/editor/paperScene.ts`: proyecciones derivadas con `toPaper` de SPEC 02, etiquetas derivadas por orden de punto (`A`…`G`, `a`/`a′`) y bounds de contenido. Sin cambios en el esquema del documento.
+- Modelo de escena 2D puro en `src/features/editor/paperScene.ts`: proyecciones derivadas con `toPaper` de SPEC 01, etiquetas derivadas por orden de punto (`A`…`G`, `a`/`a′`) y bounds de contenido. Sin cambios en el esquema del documento.
 - Transformaciones de viewport puras en `src/features/editor/viewport.ts`: papel ↔ pantalla, zoom con ancla, paneo, ajuste de vista y líneas de cuadrícula visibles.
 - Lienzo SVG en `src/features/editor/PaperCanvas.tsx` con capas ordenadas de papel, cuadrícula, ejes de referencia, línea de tierra, proyecciones y etiquetas; sin edición ni selección.
 - Interacción con Pointer Events: zoom con rueda y pinza anclado al puntero entre 10 % y 3200 %, paneo con botón central o `Espacio` + botón primario, y botón «Ajustar vista». Atajos mínimos: `0` ajusta la vista, `+`/`-` zoom alrededor del centro del lienzo.
@@ -49,7 +49,7 @@ Las fases 0 a 3 dejan el tooling, el dominio de puntos, el documento v2 y el gra
 
 ## Modelo de datos
 
-Esta especificación no modifica el modelo de dominio. `Document` v2 y `PointEntity` de SPEC 04 se consumen en modo lectura. Se añaden estructuras de vista, fixture y configuración de escena en la capa de UI.
+Esta especificación no modifica el modelo de dominio. `Document` v2 y `PointEntity` de SPEC 03 se consumen en modo lectura. Se añaden estructuras de vista, fixture y configuración de escena en la capa de UI.
 
 ```ts
 // src/features/editor/exampleDocument.ts
@@ -356,7 +356,7 @@ Convenciones de E2E:
 - **Sí: tokens de Papel técnico en `@theme` de Tailwind v4.** Mantiene la configuración CSS-first sin `tailwind.config.js` y deja la puerta abierta al tema Blueprint en F15.
 - **No: tema Blueprint, selector de tema o ayuda visual de atajos.** Pertenecen a F15.
 - **Sí: Radix `Dialog` para drawers estrechos, usando el paquete `radix-ui` ya instalado.** Aporta rol de diálogo, foco y cierre con `Escape` sin dependencias nuevas.
-- **No: instalar paquetes `@radix-ui/react-*` individuales.** Se mantiene la decisión de SPEC 01.
+- **No: instalar paquetes `@radix-ui/react-*` individuales.** Se mantiene la decisión de SPEC 00.
 - **Sí: Playwright con `test:e2e` separado de `npm run check` y job `e2e` propio en CI.** `npm run check` sigue siendo rápido en local; CI verifica los tres motores en paralelo con los demás checks.
 - **No: ejecutar Playwright dentro del job `test` o de `npm run check`.** Alarga el ciclo local y mezcla tests unitarios con navegadores.
 - **Sí: `test:e2e` construye y prueba contra `vite preview`.** Verifica el artefacto de producción y evita diferencias con el servidor de desarrollo.

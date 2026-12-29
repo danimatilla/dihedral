@@ -2,14 +2,14 @@
 
 Plan de implementación del MVP de Dihedral. Las estimaciones son orientativas y se expresan en días de desarrollo efectivo, incluyendo tests.
 
-> **Estado:** MVP en planificación. El repositorio ya contiene documentación y flujo Git; todavía no hay código de aplicación.
+> **Estado:** F0-F6 implementadas (Hito 1 completado, Hito 2 en curso). Siguiente: F7 — Herramientas de rectas y segmentos.
 
 ## Resumen
 
 | Hito | Fases | Contenido | Estado | Estimación |
 |---|---|---|---|---:|
-| 1 | F0-F5 | Base técnica, núcleo del dominio y primer flujo usable con puntos | Pendiente | 9-14 d |
-| 2 | F6-F10 | Rectas, segmentos, planos, relaciones y organización de la escena | Pendiente | 10-15 d |
+| 1 | F0-F5 | Base técnica, núcleo del dominio y primer flujo usable con puntos | Completado | 9-14 d |
+| 2 | F6-F10 | Rectas, segmentos, planos, relaciones y organización de la escena | En curso (F6) | 10-15 d |
 | 3 | F11-F13 | Vista 3D con plegado, archivos web y exportación | Pendiente | 6-9 d |
 | 4 | F14 | Empaquetado de escritorio con Tauri 2 | Pendiente | 2-4 d |
 | 5 | F15-F16 | Pulido UX, QA final y release | Pendiente | 5-8 d |
@@ -28,6 +28,7 @@ Plan de implementación del MVP de Dihedral. Las estimaciones son orientativas y
 - Primer flujo vertical usable en F5: crear, editar, borrar y deshacer cambios sobre puntos.
 - El dominio se construye por entidades y se prueba con casos normales y degenerados.
 - La calidad es continua: cada fase incluye sus tests; la fase final solo hace hardening y release.
+- Al cerrar cada fase se marca su spec como verificada y se actualiza el estado en este roadmap, `README.md` y `AGENTS.md`.
 - La CI crece con el proyecto en lugar de quedar toda para el final.
 - Los elementos recortables están marcados para poder acortar el plazo sin tocar el núcleo.
 
@@ -54,7 +55,7 @@ Si se recortan todos, el ahorro orientativo es de 3-5 días.
 
 ## Decisiones a cerrar
 
-- **Creación de punto en papel, antes de F5:** definir cómo se inicializa la coordenada no determinada al colocar un punto desde una proyección, por ejemplo ubicándolo primero en PH o PV y ajustando después la otra proyección.
+- **Creación de punto en papel (cerrada en F5, SPEC 05):** semiplano pulsado: encima de LT se crea en PV (`y = 0`, `z` desde la vertical), debajo en PH (`z = 0`, `y` desde la horizontal) y sobre LT en `y = z = 0`.
 - **Tauri, antes de F14:** spike opcional de 0,5 días tras F0 para validar el toolchain local sin añadir código productivo; la integración real y la validación en Windows, macOS y Linux corresponden a F14.
 
 ## Hito 1 — Base y primer flujo usable (F0-F5)
@@ -62,6 +63,8 @@ Si se recortan todos, el ahorro orientativo es de 3-5 días.
 Primer resultado demostrable en navegador: un documento con puntos que se pueden crear, seleccionar, arrastrar, borrar y deshacer/rehacer con snapping.
 
 ### Fase 0 — Base técnica
+
+> **Estado:** Completada ([SPEC 00](../specs/00-base-tecnica.md)).
 
 - Crear proyecto con Vite + React + TypeScript.
 - Configurar Tailwind CSS + Radix UI, ESLint, Prettier, Vitest y estructura de carpetas.
@@ -75,6 +78,8 @@ Primer resultado demostrable en navegador: un documento con puntos que se pueden
 
 ### Fase 1 — Puntos y proyecciones (dominio)
 
+> **Estado:** Completada ([SPEC 01](../specs/01-puntos-y-proyecciones.md)).
+
 - Modelar `Point3`, el sistema de papel, la conversión papel ↔ 3D y la tolerancia explícita (`epsilon`).
 - Implementar la entidad punto, sus proyecciones vertical/horizontal derivadas y su cuadrante/posición.
 - Cubrir pertenencia a PH, PV, LT y bisectores.
@@ -85,6 +90,8 @@ Primer resultado demostrable en navegador: un documento con puntos que se pueden
 **Estimación:** 1-1,5 d.
 
 ### Fase 2 — Documento y comandos (dominio)
+
+> **Estado:** Completada ([SPEC 02](../specs/02-documento-y-comandos.md)).
 
 - Definir el modelo de documento y el esquema `.dihedral` versionado con Zod, con estrategia de migraciones.
 - Implementar comandos puros para crear, mover y borrar entidades, con validación, aplicación e inverso.
@@ -97,6 +104,8 @@ Primer resultado demostrable en navegador: un documento con puntos que se pueden
 
 ### Fase 3 — Dependencias (dominio)
 
+> **Estado:** Completada ([SPEC 03](../specs/03-dependencias.md)).
+
 - Registrar referencias entre entidades y validar que el grafo sea acíclico.
 - Propagar cambios en orden topológico.
 - Definir la política de borrado con dependientes: borrar dependientes o cancelar.
@@ -107,6 +116,8 @@ Primer resultado demostrable en navegador: un documento con puntos que se pueden
 **Estimación:** 1-1,5 d.
 
 ### Fase 4 — Lienzo 2D y shell
+
+> **Estado:** Completada ([SPEC 04](../specs/04-lienzo-2d-y-shell.md)).
 
 - Montar el layout base: barra superior, panel de herramientas, lienzo, inspector y panel 3D, con paneles colapsables y uso en ventanas estrechas.
 - Render SVG de papel, cuadrícula, línea de tierra, cuadrantes y ejes de referencia.
@@ -120,6 +131,8 @@ Primer resultado demostrable en navegador: un documento con puntos que se pueden
 **Estimación:** 2-3 d.
 
 ### Fase 5 — Edición de puntos y snapping
+
+> **Estado:** Completada ([SPEC 05](../specs/05-edicion-puntos-y-snapping.md)).
 
 - Cerrar la decisión de creación de punto en papel.
 - Implementar hit-testing en coordenadas de mundo y selección simple/múltiple.
@@ -137,6 +150,8 @@ Primer resultado demostrable en navegador: un documento con puntos que se pueden
 Se completan los fundamentos del sistema diédrico: rectas, segmentos, planos, relaciones de pertenencia y organización de la escena.
 
 ### Fase 6 — Rectas y segmentos (dominio)
+
+> **Estado:** Completada ([SPEC 06](../specs/06-rectas-y-segmentos.md)).
 
 - Definir la recta por dos puntos no coincidentes y derivar sus proyecciones y trazas horizontal y vertical.
 - Clasificar rectas: horizontal, frontal, paralela a LT, de perfil, vertical, de punta, contenida en PH/PV y en bisectores.

@@ -5,7 +5,7 @@ Instrucciones para agentes que trabajen en este repositorio.
 ## Resumen
 
 - **Proyecto:** Dihedral, editor de dibujo diédrico para web y escritorio (Windows, macOS y Linux).
-- **Estado:** MVP en planificación; todavía no hay código de aplicación.
+- **Estado:** F0-F6 implementadas (Hito 1 completado, Hito 2 en curso); siguiente: F7.
 - **Objetivo del MVP:** editor libre de fundamentos (punto, recta, plano), con vista 3D sincronizada y persistencia local.
 - **Plataformas:** web y escritorio en el MVP. Base preparada para otras plataformas (móvil/tablet) sin empaquetado ni UI táctil específica en el MVP.
 - **Idioma:** código, identificadores, comentarios técnicos, mensajes de commit y título y descripción de PR en inglés. Interfaz de usuario y documentación en español.
@@ -111,6 +111,7 @@ docs/           # roadmap, arquitectura y decisiones
 - Hay tests para la lógica nueva o modificada, o justificación clara si no aplica.
 - Lint, tests y build pasan cuando el proyecto ya tenga tooling.
 - La documentación se actualiza si cambia el comportamiento, la estructura o los comandos.
+- Al cerrar una fase, actualizar la spec de la fase (`Status` y criterios verificados), `docs/ROADMAP.md` (estado de la fase y del hito) y la línea de estado de `README.md` y `AGENTS.md` (`docs/WORKFLOW.md` si cambia CI/proceso; `docs/ARCHITECTURE.md` y `docs/DECISIONS.md` si aplica).
 
 ## Qué no hacer
 

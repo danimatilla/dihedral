@@ -1,7 +1,7 @@
-# SPEC 03 — Fase 2: documento y comandos (dominio)
+# SPEC 02 — Fase 2: documento y comandos (dominio)
 
 > **Status:** Implemented
-> **Depends on:** SPEC 02
+> **Depends on:** SPEC 01
 > **Date:** 2026-12-21
 > **Objective:** Definir un documento `.dihedral` v1 validado con Zod y un sistema de comandos puros con historial undo/redo para crear, mover y borrar puntos.
 
@@ -142,7 +142,7 @@ Convenciones y semántica:
 - **Versionado:** `schemaVersion` es obligatorio. F2 acepta y produce `schemaVersion: 1`. `migrateDocument` es el punto de extensión para futuras versiones; si recibe v1 válida, la devuelve normalizada; si recibe una versión desconocida o datos inválidos, devuelve error tipado.
 - **Orden:** `points` mantiene orden de inserción. La serialización preserva ese orden.
 - **IDs:** `EntityId` es string no vacío. Los comandos reciben IDs explícitos; el dominio no genera IDs. La validación rechaza IDs duplicados dentro del documento.
-- **Coordenadas:** `x`, `y`, `z` deben ser números finitos (validados por Zod y por la validación de comandos). La semántica geométrica es la de SPEC 02 (`x` sobre LT, `y` alejamiento, `z` cota).
+- **Coordenadas:** `x`, `y`, `z` deben ser números finitos (validados por Zod y por la validación de comandos). La semántica geométrica es la de SPEC 01 (`x` sobre LT, `y` alejamiento, `z` cota).
 - **Igualdad de posición:** dos puntos ocupan la misma posición cuando sus `x`, `y` y `z` son exactamente iguales (comparación estricta de número, no `epsilon`). El documento puede contener puntos distintos en la misma posición.
 - **CreatePoint:** válido solo si `point.id` no existe. Aplica añadiendo la entidad al final. Su inverso es `delete-point` con el mismo `pointId`. No aplica política de colisión en F2 (permite crear en posición ya ocupada; la UI decide si lo permite).
 - **MovePoint (base):** válido solo si el punto existe y `to` es finito. Si la posición resultante es idéntica a la actual, se rechaza como `NO_OP_COMMAND`. El campo `collision` por defecto es `keep-both`.
@@ -192,7 +192,7 @@ Convenciones y semántica:
 - **Sí:** IDs explícitos proporcionados por el llamador. Mantiene el dominio determinista y sin fuente de aleatoriedad.
 - **No:** generar UUID/contador en dominio. Introduce estado global o aleatoriedad innecesaria en F2.
 - **Sí:** `create-point`, `move-point` (posición 3D completa) y `delete-point` como alcance mínimo. Cubre exactamente el criterio de salida de F2.
-- **No:** comandos de etiqueta/metadatos o edición parcial por proyección en dominio. La edición por proyección se compone en UI/F5 con helpers de SPEC 02.
+- **No:** comandos de etiqueta/metadatos o edición parcial por proyección en dominio. La edición por proyección se compone en UI/F5 con helpers de SPEC 01.
 - **Sí:** política de colisión de `move-point` configurable en el comando (`collision?: 'merge' | 'keep-both'`, por defecto `keep-both`). No cambia el schema del documento y permite que la UI elija el modo por interacción.
 - **No:** política global de colisión en el documento/schema v1. Añadiría estado de configuración de producto al formato sin necesidad en F2.
 - **Sí:** `keep-both` como modo por defecto. Permite coincidencias geométricas reales sin pérdida de datos; la UI deberá desambiguar selección.
@@ -217,7 +217,7 @@ Convenciones y semántica:
 | Riesgo | Mitigación |
 | --- | --- |
 | El formato v1 quede demasiado rígido para F3/F10. | Mantener `schemaVersion` y `migrateDocument` como frontera única; añadir campos opcionales compatibles en futuras versiones. |
-| La semántica de `MovePoint` no cubra el arrastre por proyección de F5. | Fijar ahora que `MovePoint` recibe `Point3` completo; la UI compondrá el cambio usando `withHorizontalProjection`/`withVerticalProjection` de SPEC 02. |
+| La semántica de `MovePoint` no cubra el arrastre por proyección de F5. | Fijar ahora que `MovePoint` recibe `Point3` completo; la UI compondrá el cambio usando `withHorizontalProjection`/`withVerticalProjection` de SPEC 01. |
 | El límite de historial cause sorpresas. | Definir constante `DEFAULT_HISTORY_LIMIT = 100`, permitir configuración y cubrir el descarte del más antiguo en tests. |
 | Duplicación entre validación Zod y validación de comandos. | Zod valida forma/serialización; comandos validan invariantes de operación sobre un documento ya tipado. Tests cubren ambos caminos. |
 | `keep-both` deje puntos indistinguibles en la UI. | La spec registra la guía de F4/F5: marcador apilado + desambiguación de selección; el dominio conserva IDs distintos para permitirlo. |
