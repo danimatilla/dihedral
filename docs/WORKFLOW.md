@@ -77,7 +77,7 @@ docs(workflow): define branch and pr conventions
   - typecheck pasa;
   - build pasa;
   - E2E pasa si aplica;
-  - documentación actualizada si aplica.
+  - documentación actualizada si aplica; en PRs de cierre de fase: spec de la fase marcada como verificada, estado de la fase y del hito en `docs/ROADMAP.md`, y línea de estado en `README.md` y `AGENTS.md`.
 
 ## Política de merge
 
@@ -166,7 +166,7 @@ Configurada en `.github/workflows/ci.yml` (Fase 0 y Fase 4 activas).
 La CI crece con el proyecto:
 
 - **Fase 0:** `lint`, `typecheck`, `test` y `build` web en cada PR/push a `develop` y `main`.
-- **Fase 4 (actual):** smoke E2E en Chromium, Firefox y WebKit para los flujos con UI (job `e2e`).
+- **Fase 4:** smoke E2E en Chromium, Firefox y WebKit para los flujos con UI (job `e2e`).
 - **Fase 14:** build y artefactos de Tauri en Windows, macOS y Linux.
 - **Fase 16:** artefactos de release en tags `v*`.
 

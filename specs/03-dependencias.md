@@ -1,7 +1,7 @@
-# SPEC 04 — Fase 3: dependencias (dominio)
+# SPEC 03 — Fase 3: dependencias (dominio)
 
 > **Status:** Implemented
-> **Depends on:** SPEC 03
+> **Depends on:** SPEC 02
 > **Date:** 2026-12-22
 > **Objective:** Ampliar el dominio con un documento v2 que registre dependencias entre entidades, impida ciclos, propague cambios en orden topológico y borre o reasigne dependientes de forma atómica y reversible.
 
@@ -250,7 +250,7 @@ Convenciones y semántica:
 - **No: comandos de restauración específicos o snapshots en historial.** Más tipos y acoplamiento; el batch cubre el caso.
 - **Sí: propagación con callback puro `RecomputeEntity` y obligatoria en `executeCommand`.** Mantiene el dominio sin fórmulas prematuras y evita documentos incoherentes si faltan dependientes.
 - **No: dejar la propagación opcional o como función separada sin historial.** Permite olvidar el recálculo o perder la atomicidad de undo.
-- **Sí: merge reasigna aristas de `source` a `target`, deduplica y rechaza ciclos.** Cumple la evolución prevista en SPEC 03 y evita perder dependientes.
+- **Sí: merge reasigna aristas de `source` a `target`, deduplica y rechaza ciclos.** Cumple la evolución prevista en SPEC 02 y evita perder dependientes.
 - **No: rechazar todo merge con dependientes o dejar el caso indefinido.** Bloquea un flujo geométrico legítimo.
 - **Sí: `DomainError.relatedIds` opcional.** Devuelve información estructurada para `HAS_DEPENDENTS`, `DEPENDENCY_CYCLE` y `PROPAGATION_REQUIRED` sin romper errores existentes.
 - **Sí: orden topológico con desempate lexicográfico.** Resultados deterministas y fáciles de testear.

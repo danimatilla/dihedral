@@ -1,4 +1,4 @@
-# SPEC 01 — Fase 0: base técnica
+# SPEC 00 — Fase 0: base técnica
 
 > **Status:** Implemented
 > **Depends on:** Ninguna

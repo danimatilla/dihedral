@@ -1,13 +1,13 @@
-# SPEC 06 — Fase 5: edición de puntos y snapping
+# SPEC 05 — Fase 5: edición de puntos y snapping
 
 > **Status:** Implemented
-> **Depends on:** SPEC 01, SPEC 02, SPEC 03, SPEC 04, SPEC 05
+> **Depends on:** SPEC 00, SPEC 01, SPEC 02, SPEC 03, SPEC 04
 > **Date:** 2026-12-24
 > **Objective:** Convertir el documento de ejemplo en un documento editable con creación, selección, arrastre de proyecciones, inspector numérico, borrado seguro, historial reversible y snapping coherente con el modelo 3D.
 
 ## Por qué existe esta especificación
 
-F4 entrega un lienzo SVG navegable sobre un documento de solo lectura y deja reservado el gesto primario para la selección. F5 cierra la decisión pendiente de SPEC 02 y del roadmap sobre cómo inicializar la coordenada no determinada al crear un punto en papel, conecta los comandos puros de SPEC 03 y el grafo de SPEC 04 con la UI y completa el primer flujo vertical usable del MVP: crear, seleccionar, mover, borrar y deshacer puntos con precisión. La spec fija también la semántica del snapping y del estado de edición para que F6-F9 puedan reutilizar hit-testing, selección, preview e historial sin rehacer la base.
+F4 entrega un lienzo SVG navegable sobre un documento de solo lectura y deja reservado el gesto primario para la selección. F5 cierra la decisión pendiente de SPEC 01 y del roadmap sobre cómo inicializar la coordenada no determinada al crear un punto en papel, conecta los comandos puros de SPEC 02 y el grafo de SPEC 03 con la UI y completa el primer flujo vertical usable del MVP: crear, seleccionar, mover, borrar y deshacer puntos con precisión. La spec fija también la semántica del snapping y del estado de edición para que F6-F9 puedan reutilizar hit-testing, selección, preview e historial sin rehacer la base.
 
 ## Alcance
 
@@ -20,7 +20,7 @@ F4 entrega un lienzo SVG navegable sobre un documento de solo lectura y deja res
 - Hit-testing en coordenadas de mundo a partir de `screenToWorld`, con radio de 10 px convertido a unidades de papel según el zoom y orden de candidatos por distancia y orden de documento.
 - Selección simple con clic, selección múltiple con Shift/Ctrl/Meta-clic alternando pertenencia, y marco rectangular con arrastre primario sobre papel vacío en la herramienta Seleccionar.
 - Desapilado de marcadores coincidentes: insignia con el número de puntos apilados y selector accesible con las etiquetas derivadas para elegir el punto cuando no hay uno ya seleccionado entre los empatados.
-- Arrastre de proyecciones con Pointer Events tras un umbral de 3 px: la horizontal actualiza `x` e `y` conservando `z`, la vertical actualiza `x` y `z` conservando `y`, y la otra proyección sigue el `x` compartido mediante `withHorizontalProjection` y `withVerticalProjection` de SPEC 02.
+- Arrastre de proyecciones con Pointer Events tras un umbral de 3 px: la horizontal actualiza `x` e `y` conservando `z`, la vertical actualiza `x` y `z` conservando `y`, y la otra proyección sigue el `x` compartido mediante `withHorizontalProjection` y `withVerticalProjection` de SPEC 01.
 - Arrastre de selección múltiple: mueve todos los puntos seleccionados con el mismo desplazamiento en papel, calculando el snapping sobre la proyección agarrada y aplicando un único `batch` de `move-point` al soltar.
 - Snapping activo por defecto con interruptor «Imán» en la barra superior y supresión temporal mientras se mantiene `Alt` durante la creación o el arrastre.
 - Prioridad de snapping Proyecciones > LT > rejilla: ajuste a la proyección existente del mismo tipo, alineación de `x` con cualquier proyección existente, ajuste a la LT y redondeo a la rejilla entera, con radio de 10 px y excluyendo siempre los puntos que se arrastran.
@@ -29,7 +29,7 @@ F4 entrega un lienzo SVG navegable sobre un documento de solo lectura y deja res
 - Inspector con selección múltiple: recuento de puntos seleccionados y botón «Borrar selección», sin edición numérica conjunta.
 - Borrado con `Delete`/`Backspace` y botón «Borrar selección» mediante `delete-entity` con política `reject`: un `batch` por borrado múltiple, un paso de historial y aviso en español sin cascada si el dominio devuelve `HAS_DEPENDENTS`.
 - Botones «Deshacer» y «Rehacer» en la barra superior, deshabilitados según `history.past` y `history.future`, y atajos `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` y `Ctrl+Y`; la selección se depura contra el documento resultante tras deshacer o rehacer.
-- Capas y tokens nuevos para selección, marco, stack y guías de snap, conservando el orden relativo de las seis capas de SPEC 05.
+- Capas y tokens nuevos para selección, marco, stack y guías de snap, conservando el orden relativo de las seis capas de SPEC 04.
 - Atributos de prueba estables para herramientas, toggle de imán, historial, inspector, selección, marco, apilados y guías de snap.
 - Tests unitarios de snapping, hit-testing, store de documento, componentes y actualización de `App.test.tsx`; E2E en `tests/e2e/points.spec.ts` para Chromium, Firefox y WebKit.
 - Verificación final con `npm run check` y `npm run test:e2e` en verde.
@@ -46,7 +46,7 @@ F4 entrega un lienzo SVG navegable sobre un documento de solo lectura y deja res
 
 ## Modelo de datos
 
-`Document` v2, `History`, `Command`, `PointEntity` y `DEFAULT_HISTORY_LIMIT = 100` se consumen desde SPEC 03 y SPEC 04 sin modificarlos. Los identificadores se generan en la capa de UI, nunca en `src/domain/`.
+`Document` v2, `History`, `Command`, `PointEntity` y `DEFAULT_HISTORY_LIMIT = 100` se consumen desde SPEC 02 y SPEC 03 sin modificarlos. Los identificadores se generan en la capa de UI, nunca en `src/domain/`.
 
 ```ts
 // src/features/editor/documentStore.ts
@@ -217,12 +217,12 @@ Convenciones de creación:
 
 Convenciones visuales y de DOM:
 
-- **Capas SVG:** orden completo `paper`, `grid`, `reference`, `ground-line`, `snap-guides`, `projections`, `labels`, `selection`, `marquee`, `stack-badges`. Se conserva el orden relativo de las seis capas de SPEC 05.
+- **Capas SVG:** orden completo `paper`, `grid`, `reference`, `ground-line`, `snap-guides`, `projections`, `labels`, `selection`, `marquee`, `stack-badges`. Se conserva el orden relativo de las seis capas de SPEC 04.
 - **Selección:** halo con `--color-selection` y relleno `--color-selection-fill` alrededor de ambas proyecciones de cada punto seleccionado, con tamaño constante en pantalla; los marcadores y etiquetas de los puntos seleccionados llevan `data-selected="true"`.
 - **Guías de snap:** círculo en `--color-snap-guide` para `projection` y línea discontinua para `x-alignment` y `ground-line`; el contenedor del lienzo expone `data-snap-active="true"` mientras haya guías visibles.
 - **Marco y apilados:** rectángulo discontinuo con `--color-selection` para `marquee`; insignia circular con `--color-selection` y texto en `--color-surface` para `stack-badges`, situada a la derecha del marcador coincidente.
 - **Selector de apilados:** `Popover` de `radix-ui` con `data-testid="stack-selector"`, título accesible «Elegir punto» y un botón por etiqueta derivada (`a`, `a′`, …) en orden de documento.
-- **Atributos de prueba:** `data-testid="select-tool"`, `"point-tool"`, `"snap-toggle"`, `"undo-button"`, `"redo-button"`, `"delete-selection"`, `"inspector-x"`, `"inspector-y"`, `"inspector-z"`, `"marquee"`, `"stack-selector"` y `"editor-error"`. El toggle expone `data-snap-enabled="true|false"`; el botón activo de herramienta expone `aria-pressed="true"`. Se conservan `data-point-id`, `data-projection` y `data-label` de SPEC 05.
+- **Atributos de prueba:** `data-testid="select-tool"`, `"point-tool"`, `"snap-toggle"`, `"undo-button"`, `"redo-button"`, `"delete-selection"`, `"inspector-x"`, `"inspector-y"`, `"inspector-z"`, `"marquee"`, `"stack-selector"` y `"editor-error"`. El toggle expone `data-snap-enabled="true|false"`; el botón activo de herramienta expone `aria-pressed="true"`. Se conservan `data-point-id`, `data-projection` y `data-label` de SPEC 04.
 - **Idioma:** herramientas, botones, mensajes de error y estados vacíos del inspector en español, siguiendo la convención del repositorio.
 
 ## Plan de implementación
@@ -234,7 +234,7 @@ Convenciones visuales y de DOM:
 5. **Arrastre de proyecciones.** Ampliar `PaperCanvas.tsx` con estado de arrastre tras `DRAG_THRESHOLD_PX`, `snapPaperPoint` sobre la proyección agarrada, `setDragPreview` con `applyDragPreview` en el render y `commitDrag` al soltar. Aplicar `withHorizontalProjection`/`withVerticalProjection` para un punto y desplazamiento común en papel para selección múltiple; cancelar con `Escape` o `pointercancel`. Mantener paneo con botón central/`Espacio` y pinza de F4 con prioridad sobre arrastre y marco. Ampliar `PaperCanvas.test.tsx` con arrastre H, arrastre V, arrastre múltiple, snapping, Alt y cancelación. Verificación: `npm run test -- src/features/editor/PaperCanvas.test.tsx` y `npm run typecheck` pasan.
 6. **Marco, visuales y desapilado.** Añadir marco rectangular en `PaperCanvas.tsx` con `getMarqueeSelection`, capas `selection`, `snap-guides`, `marquee` y `stack-badges`, tokens nuevos en `src/styles/index.css` y `stack-selector` con `Popover` de `radix-ui`. Verificación: `npm run test -- src/features/editor/PaperCanvas.test.tsx`, `npm run typecheck` y revisión visual en `npm run dev` pasan.
 7. **Inspector numérico y herramientas.** Reescribir `InspectorPanel.tsx` con estado vacío, edición de `X`/`Y`/`Z` para selección simple (commit en `Enter`/`blur`, rechazo de no finitos, `Escape` revierte y `data-testid` por eje), recuento y «Borrar selección» para selección múltiple, y `errorMessage` con `role="alert"`. Añadir `src/features/editor/InspectorPanel.test.tsx` y actualizar `ToolRail.test.tsx`. Verificación: `npm run test -- src/features/editor/InspectorPanel.test.tsx` y `npm run typecheck` pasan.
-8. **Borrado, undo/redo y atajos.** Añadir botones «Deshacer» y «Rehacer» en `App.tsx` conectados a `useDocumentStore`, y en `PaperCanvas.tsx` los atajos `Delete`/`Backspace`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl+Y` y `Escape`, ignorando objetivos editables o interactivos para los atajos globales y preservando `0`, `+`/`-` y `Espacio` de SPEC 05. Mostrar aviso cuando `HAS_DEPENDENTS` bloquee el borrado. Actualizar `src/app/App.test.tsx` y `PaperCanvas.test.tsx`. Verificación: `npm run test` y `npm run typecheck` pasan.
+8. **Borrado, undo/redo y atajos.** Añadir botones «Deshacer» y «Rehacer» en `App.tsx` conectados a `useDocumentStore`, y en `PaperCanvas.tsx` los atajos `Delete`/`Backspace`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl+Y` y `Escape`, ignorando objetivos editables o interactivos para los atajos globales y preservando `0`, `+`/`-` y `Espacio` de SPEC 04. Mostrar aviso cuando `HAS_DEPENDENTS` bloquee el borrado. Actualizar `src/app/App.test.tsx` y `PaperCanvas.test.tsx`. Verificación: `npm run test` y `npm run typecheck` pasan.
 9. **E2E de edición.** Crear `tests/e2e/points.spec.ts` y ejecutar `npm run test:e2e` en `chromium`, `firefox` y `webkit`: crear en PH/PV/LT, snap con rejilla/LT/proyección y supresión con `Alt`, selección simple/múltiple y marco, arrastre H/V con `x` compartida, arrastre múltiple, edición numérica, desapilado, borrado seguro, deshacer/rehacer y reinicio al recargar. Verificación: los tres proyectos pasan sin errores de consola ni `pageerror`.
 10. **Cierre de calidad.** Revisar exports, limpiar código muerto, confirmar que no hay cambios en `src/domain/`, esquema v2 ni `package.json`, ejecutar `npm run format` si hace falta y verificar `npm run check` y `npm run test:e2e`. Verificación: ambos comandos terminan con código 0.
 
@@ -276,15 +276,15 @@ Convenciones visuales y de DOM:
 
 - **Sí: documento editable inicializado con `EXAMPLE_DOCUMENT`.** Mantiene continuidad con F4 y ofrece puntos en los cuatro cuadrantes y en posiciones límite desde el primer arranque; recargar restaura el ejemplo al no existir persistencia.
 - **No: arrancar con documento vacío ni añadir un botón de carga de ejemplo en F5.** El ejemplo ya cumple ese papel y una acción de nuevo/abrir llega con F12.
-- **Sí: cerrar la creación de punto con el semiplano pulsado.** Resuelve la decisión pendiente de SPEC 02 y del roadmap sin pedir dos clics: PV fija `y = 0` y deriva `z` de la vertical, PH fija `z = 0` y deriva `y` de la horizontal, LT fija ambos a cero.
+- **Sí: cerrar la creación de punto con el semiplano pulsado.** Resuelve la decisión pendiente de SPEC 01 y del roadmap sin pedir dos clics: PV fija `y = 0` y deriva `z` de la vertical, PH fija `z = 0` y deriva `y` de la horizontal, LT fija ambos a cero.
 - **No: dos clics independientes ni iniciar siempre en la LT.** Dificultan el flujo básico y obligan a dos gestos para cada punto nuevo.
-- **Sí: arrastre libre con `x` compartida.** `withHorizontalProjection` y `withVerticalProjection` de SPEC 02 ya definen esta semántica; mover un marcador mantiene la alineación vertical de ambas proyecciones.
+- **Sí: arrastre libre con `x` compartida.** `withHorizontalProjection` y `withVerticalProjection` de SPEC 01 ya definen esta semántica; mover un marcador mantiene la alineación vertical de ambas proyecciones.
 - **No: limitar H a `y` y V a `z` ni bloquear `x` con modificador.** Obligar a editar `x` en el inspector rompe la fluidez del arrastre diédrico.
 - **Sí: añadir «Seleccionar» y dejar «Punto» activa tras crear.** Permite encadenar creaciones y volver a selección con `Escape`; un clic con «Punto» sobre un marcador existente selecciona en vez de duplicar.
 - **No: volver automáticamente a «Seleccionar» tras cada creación ni crear siempre sobre marcadores existentes.** Lo primero añade un clic por punto; lo segundo genera duplicados accidentales.
 - **Sí: selección con clic, Shift/Ctrl/Meta alternando y marco rectangular.** Cubre selección simple y múltiple con el gesto primario que F4 dejó reservado.
 - **No: lasso libre ni selección múltiple solo por tecla.** El marco rectangular es determinista, fácil de testear y suficiente para el MVP.
-- **Sí: `keep-both` siempre con insignia y selector de apilados.** Respeta la guía de SPEC 03 y permite coincidencias geométricas reales sin pérdida de datos ni decisiones implícitas.
+- **Sí: `keep-both` siempre con insignia y selector de apilados.** Respeta la guía de SPEC 02 y permite coincidencias geométricas reales sin pérdida de datos ni decisiones implícitas.
 - **No: fusionar puntos al soltar ni impedir duplicados.** La fusión altera entidades de forma destructiva y bloquear duplicados contradice la política `keep-both` del dominio.
 - **Sí: arrastre conjunto de la selección múltiple en un único `batch`.** Hace coherente el marco de selección con la edición y conserva una sola entrada de historial.
 - **No: mover solo el punto agarrado ni deshabilitar el arrastre con selección múltiple.** Dejaría la selección múltiple limitada al borrado y obligaría a re-seleccionar antes de cada movimiento.
@@ -294,7 +294,7 @@ Convenciones visuales y de DOM:
 - **No: snapping inactivo por defecto ni supresión con Ctrl/Cmd.** Un editor técnico necesita precisión desde el primer clic y Ctrl/Cmd interfere con el historial del sistema.
 - **Sí: jerarquía Proyecciones (mismo tipo y alineación de `x`) > LT > rejilla entera con radio de 10 px.** Prioriza las referencias geométricas explícitas sobre la cuadrícula y permite posiciones libres entre líneas de rejilla cuando el zoom amplía la separación.
 - **No: ajustar a cualquier marcador H o V sin distinguir tipo.** Mezclar coordenadas de papel de distinta naturaleza produciría puntos difíciles de interpretar en el modelo 3D.
-- **Sí: borrado seguro con `reject` y aviso si hay dependientes.** F5 solo edita puntos, pero el dominio de SPEC 04 ya puede tener aristas; bloquear sin cascada evita borrados destructivos antes de tener diálogo de resolución.
+- **Sí: borrado seguro con `reject` y aviso si hay dependientes.** F5 solo edita puntos, pero el dominio de SPEC 03 ya puede tener aristas; bloquear sin cascada evita borrados destructivos antes de tener diálogo de resolución.
 - **No: borrado en cascada ni confirmación modal.** La cascada y sus confirmaciones pertenecen a las herramientas de entidades derivadas (F7/F9).
 - **Sí: comandos y preview separados en el store.** El preview actualiza el render en vivo sin contaminar documento ni historial, y cada gesto se convierte en un único comando verificable.
 - **No: ejecutar `move-point` en cada `pointermove` ni guardar snapshots de documento en historial.** Multiplicaría entradas de undo y duplicaría la lógica de reversibilidad ya resuelta por el dominio.
@@ -306,9 +306,9 @@ Convenciones visuales y de DOM:
 | El clic con «Punto» cerca de un marcador existente crea puntos apilados por error. | Ejecutar hit-testing antes de crear: si hay un marcador dentro del radio, seleccionar o abrir `stack-selector` en lugar de ejecutar `create-point`. |
 | El arrastre con selección múltiple produce desplazamientos distintos según la proyección agarrada. | Calcular un único delta en coordenadas de papel aplicando snap solo a la proyección agarrada y derivar `dx`/`dy`/`dz` para todo el `batch`; tests con H y V en selección múltiple. |
 | `move-point` devuelve `NO_OP_COMMAND` al soltar tras un arrastre mínimo o una edición numérica sin cambios. | Ignorar `NO_OP_COMMAND` sin escribir `errorMessage` ni añadir entrada de historial; comprobarlo en tests de store. |
-| La captura de puntero de SPEC 05 compite con arrastre, marco y pinza táctil. | Mantener precedencia explícita: paneo con botón central o `Espacio`, pinza de dos punteros táctiles y después gesto primario de edición; liberar captura en `pointerup`/`pointercancel`. |
+| La captura de puntero de SPEC 04 compite con arrastre, marco y pinza táctil. | Mantener precedencia explícita: paneo con botón central o `Espacio`, pinza de dos punteros táctiles y después gesto primario de edición; liberar captura en `pointerup`/`pointercancel`. |
 | Mantener `Alt` durante un arrastre no actualiza el preview si el navegador no repite eventos de puntero. | Escuchar `keydown`/`keyup`/`blur` de `Alt` además de leer `event.altKey` en cada `pointermove`, y recalcular el snap con el estado vigente. |
-| Los atajos de borrado o deshacer se activan mientras se escribe en el inspector. | Aplicar la guarda `isInteractiveTarget` de SPEC 05 a `Delete`, `Backspace`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` y `Ctrl+Y`; gestionar `Enter` y `Escape` dentro del campo numérico. |
+| Los atajos de borrado o deshacer se activan mientras se escribe en el inspector. | Aplicar la guarda `isInteractiveTarget` de SPEC 04 a `Delete`, `Backspace`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` y `Ctrl+Y`; gestionar `Enter` y `Escape` dentro del campo numérico. |
 | El borrado múltiple falla a mitad de lote por dependientes y deja estado inconsistente. | `batch` de dominio es atómico: un `HAS_DEPENDENTS` aborta todo el lote sin tocar documento ni historial y conserva la selección. |
 | Los marcadores coincidentes son indistinguibles y bloquean la selección. | Insignia de recuento, desempate por selección previa y `stack-selector` con etiquetas derivadas, con tests unitarios y E2E. |
 | Los tests E2E de snap dependen del zoom inicial calculado por `fitBounds`. | Usar `data-testid` y atributos de prueba estables, esperar `data-ready="true"` y verificar coordenadas a través del inspector en lugar de píxeles absolutos. |

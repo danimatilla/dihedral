@@ -1,7 +1,7 @@
-# SPEC 02 — Fase 1: puntos y proyecciones (dominio)
+# SPEC 01 — Fase 1: puntos y proyecciones (dominio)
 
 > **Status:** Implemented
-> **Depends on:** SPEC 01
+> **Depends on:** SPEC 00
 > **Date:** 2026-12-20
 > **Objective:** Modelar en `src/domain/point.ts` el punto 3D, sus proyecciones diédricas derivadas en papel, la conversión bidireccional coherente y su clasificación por posición, pertenencias y bisectores con tolerancia explícita.
 
@@ -134,7 +134,7 @@ Convenciones y semántica:
 - **Sí: nombres `firstBisector` (`y = z`) y `secondBisector` (`y = -z`).** Se corresponden con el primer y segundo bisector habituales; los puntos de LT pertenecen a ambos.
 - **Sí: precondición de coordenadas finitas fuera de `fromPaper`.** Las proyecciones y la clasificación devuelven valores simples y la validación fuerte queda en `fromPaper` y en el esquema Zod de F2.
 - **Sí: todo el dominio de F1 en `src/domain/point.ts` con tests en `src/domain/point.test.ts`.** Es un módulo cohesionado y pequeño; evita ciclos de imports, barrels y archivos innecesarios.
-- **Sí: Vitest en entorno `node`.** El dominio no necesita DOM y la configuración de SPEC 01 ya incluye `src/**/*.test.ts` con entorno `node` por defecto.
+- **Sí: Vitest en entorno `node`.** El dominio no necesita DOM y la configuración de SPEC 00 ya incluye `src/**/*.test.ts` con entorno `node` por defecto.
 - **No: añadir dependencias o tocar UI en F1.** Zod, Zustand, Immer, Three.js y React llegan en las fases que los necesitan.
 
 ## Riesgos

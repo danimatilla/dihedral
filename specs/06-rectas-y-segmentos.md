@@ -1,7 +1,7 @@
-# SPEC 07 — Fase 6: rectas y segmentos (dominio)
+# SPEC 06 — Fase 6: rectas y segmentos (dominio)
 
 > **Status:** Implemented
-> **Depends on:** SPEC 02
+> **Depends on:** SPEC 01
 > **Date:** 2026-12-27
 > **Objective:** Modelar en `src/domain/line.ts` y `src/domain/segment.ts` la recta definida por dos puntos no coincidentes y el segmento entre dos puntos, con proyecciones diédricas, trazas, clasificación y pertenencia con tolerancia explícita.
 
@@ -27,7 +27,7 @@ F1 resolvió el punto 3D, sus proyecciones y su clasificación. F6 introduce la 
 
 **Fuera del alcance (para specs futuras):**
 
-- Entidades de documento `LineEntity`/`SegmentEntity`, migración de esquema, comandos de creación/edición/borrado, aristas de dependencia, propagación y borrado seguro; corresponden a F7, que aplicará la atomicidad entidad-aristas de SPEC 04.
+- Entidades de documento `LineEntity`/`SegmentEntity`, migración de esquema, comandos de creación/edición/borrado, aristas de dependencia, propagación y borrado seguro; corresponden a F7, que aplicará la atomicidad entidad-aristas de SPEC 03.
 - Herramientas de UI para crear rectas y segmentos, preview, snapping, renderizado, etiquetas, inspector y E2E de F7.
 - Planos, trazas de plano, relaciones punto-plano y recta-plano de F8-F9.
 - Clasificación o trazas propias de un segmento acotado; si se necesitan, se derivan de la recta definida por sus extremos.
@@ -37,7 +37,7 @@ F1 resolvió el punto 3D, sus proyecciones y su clasificación. F6 introduce la 
 
 ## Modelo de datos
 
-Esta especificación no modifica `src/domain/point.ts`. Reutiliza `Point3`, `PaperPoint`, `DEFAULT_EPSILON` y `toPaper` de SPEC 02. Las funciones derivadas presuponen geometría válida y finita; `createLine` y `createSegment` son la frontera de validación.
+Esta especificación no modifica `src/domain/point.ts`. Reutiliza `Point3`, `PaperPoint`, `DEFAULT_EPSILON` y `toPaper` de SPEC 01. Las funciones derivadas presuponen geometría válida y finita; `createLine` y `createSegment` son la frontera de validación.
 
 ```ts
 // src/domain/line.ts
@@ -143,7 +143,7 @@ Convenciones de recta:
 - **Proyección horizontal:** `toPaperLine` proyecta `through` a `(through.x, through.y)` y `direction` a `(direction.x, direction.y)`. Si `|u.x| <= epsilon` y `|u.y| <= epsilon`, devuelve `{ kind: 'point', position: { x: through.x, y: through.y } }`; si no, devuelve `{ kind: 'line', through, direction }` con la dirección proyectada sin normalizar.
 - **Proyección vertical:** proyecta `through` a `(through.x, -through.z)` y `direction` a `(direction.x, -direction.z)`. Si `|u.x| <= epsilon` y `|u.z| <= epsilon`, devuelve `{ kind: 'point', position: { x: through.x, y: -through.z } }`; si no, devuelve `{ kind: 'line', through, direction }`.
 - **Casos de proyección:** una recta vertical produce proyección horizontal `point` y vertical `line`; una recta de punta produce horizontal `line` y vertical `point`; una recta de perfil produce dos proyecciones `line` verticales en papel con la misma `x = through.x`; una recta paralela a LT produce dos proyecciones `line` paralelas a LT, coincidentes con la LT si la recta está contenida en ella.
-- **Trazas:** `getLineTraces` devuelve la intersección con PH (`horizontal`, plano `z = 0`) y con PV (`vertical`, plano `y = 0`). Una traza `point` es el punto 3D de intersección; sus posiciones en papel se obtienen con `toPaper` de SPEC 02.
+- **Trazas:** `getLineTraces` devuelve la intersección con PH (`horizontal`, plano `z = 0`) y con PV (`vertical`, plano `y = 0`). Una traza `point` es el punto 3D de intersección; sus posiciones en papel se obtienen con `toPaper` de SPEC 01.
 - **Traza horizontal:** si `|u.z| <= epsilon`, devuelve `contained` cuando `|through.z| <= epsilon` y `none` en otro caso. Si no, calcula `t = -through.z / direction.z` y devuelve `{ kind: 'point', point: { x: through.x + t * direction.x, y: through.y + t * direction.y, z: 0 } }`.
 - **Traza vertical:** si `|u.y| <= epsilon`, devuelve `contained` cuando `|through.y| <= epsilon` y `none` en otro caso. Si no, calcula `t = -through.y / direction.y` y devuelve `{ kind: 'point', point: { x: through.x + t * direction.x, y: 0, z: through.z + t * direction.z } }`.
 - **Casos de trazas:** una recta paralela a LT fuera de PH y PV no tiene trazas (`none` en ambas); una recta contenida en LT tiene `contained` en ambas; una recta horizontal contenida en PH tiene traza horizontal `contained` y vertical finita si no es paralela a PV; una recta frontal contenida en PV tiene traza vertical `contained` y horizontal finita; una recta de perfil tiene ambas trazas finitas en la misma `x`, que pueden coincidir si la recta corta la LT.
@@ -204,7 +204,7 @@ Convenciones de segmento:
 
 ## Decisiones tomadas y descartadas
 
-- **Sí: solo geometría pura en F6.** `line.ts` y `segment.ts` no conocen documento, comandos ni UI; F7 añadirá entidades, esquema y comandos al conectar las herramientas y deberá actualizar entidad y aristas en el mismo comando según SPEC 04.
+- **Sí: solo geometría pura en F6.** `line.ts` y `segment.ts` no conocen documento, comandos ni UI; F7 añadirá entidades, esquema y comandos al conectar las herramientas y deberá actualizar entidad y aristas en el mismo comando según SPEC 03.
 - **No: añadir `LineEntity`, `SegmentEntity`, esquema v3 o comandos en F6.** Ampliaría el alcance con migraciones y operaciones de documento que el roadmap agrupa con las herramientas de F7.
 - **Sí: módulos separados `line.ts` y `segment.ts`.** Cada archivo tiene una responsabilidad clara; el segmento no depende de la recta salvo por tipos compartidos de `point.ts`.
 - **Sí: `Line3 = { through, direction }` con dirección `b - a` sin normalizar.** Evita redondeos innecesarios al construir y permite normalizar solo donde la tolerancia lo necesita.
@@ -235,7 +235,7 @@ Convenciones de segmento:
 | Confusión entre recta vertical y recta de punta. | Documentar las fórmulas de dirección y proyección colapsada, usar identificadores descriptivos y probar ambos colapsos. |
 | La tolerancia aplicada a componentes sin normalizar depende de la longitud de la dirección. | Normalizar `direction` internamente para clasificación, trazas, colapso y pertenencia; probar con direcciones escaladas y `epsilon` personalizado. |
 | Un llamador construye manualmente una `Line3` con dirección nula o no finita. | `createLine` es la frontera de validación documentada; las funciones derivadas presuponen una `Line3` válida y los tests construyen siempre con `createLine`. |
-| F7 olvida la integración atómica de entidades derivadas y aristas. | Registrar en la especificación que F7 debe añadir la entidad y sus dependencias en el mismo comando y validar extremos en el esquema, según el riesgo de SPEC 04. |
+| F7 olvida la integración atómica de entidades derivadas y aristas. | Registrar en la especificación que F7 debe añadir la entidad y sus dependencias en el mismo comando y validar extremos en el esquema, según el riesgo de SPEC 03. |
 
 ## Qué **no** entra en esta especificación
 
