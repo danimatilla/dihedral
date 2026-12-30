@@ -74,6 +74,7 @@ const ERROR_MESSAGES: Record<DomainError['code'], string> = {
   DEPENDENCY_CYCLE: 'La operación crearía un ciclo de dependencias.',
   HAS_DEPENDENTS: 'No se puede borrar: la entidad tiene dependientes.',
   PROPAGATION_REQUIRED: 'Se requiere propagación para los dependientes.',
+  DEGENERATE_LINE: 'La recta necesita dos puntos no coincidentes; no se ha aplicado el cambio.',
 };
 
 function defaultCreateId(): EntityId {

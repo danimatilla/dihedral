@@ -8,6 +8,7 @@ import {
   DOMAIN_ERROR_CODES,
   executeCommand,
   propagateChange,
+  recomputeDependentEntity,
   redo,
   SCHEMA_VERSION,
   undo,
@@ -20,7 +21,6 @@ import {
 } from '../../domain/document';
 
 function expectOk<T>(result: DomainResult<T>): T {
-  expect(result.ok).toBe(true);
   if (!result.ok) {
     throw new Error(`Expected ok result, got ${result.error.code}: ${result.error.message}`);
   }
@@ -44,6 +44,9 @@ describe('domain constants', () => {
     expect(COMMAND_TYPES).toEqual({
       CREATE_POINT: 'create-point',
       MOVE_POINT: 'move-point',
+      CREATE_LINE: 'create-line',
+      CREATE_SEGMENT: 'create-segment',
+      SET_ENTITY_POINTS: 'set-entity-points',
       SET_DEPENDENCIES: 'set-dependencies',
       DELETE_ENTITY: 'delete-entity',
       BATCH: 'batch',
@@ -68,6 +71,7 @@ describe('domain constants', () => {
       DEPENDENCY_CYCLE: 'DEPENDENCY_CYCLE',
       HAS_DEPENDENTS: 'HAS_DEPENDENTS',
       PROPAGATION_REQUIRED: 'PROPAGATION_REQUIRED',
+      DEGENERATE_LINE: 'DEGENERATE_LINE',
     });
   });
 });
@@ -1590,6 +1594,1235 @@ describe('executeCommand propagation', () => {
     expect(undone.document).toEqual(first.document);
     expect(expectError(undo(undone.document, undone.history)).code).toBe(
       DOMAIN_ERROR_CODES.INVALID_COMMAND,
+    );
+  });
+});
+
+function docWithEntities(
+  partial: Partial<Pick<Document, 'points' | 'lines' | 'segments' | 'dependencies'>>,
+): Document {
+  return { ...createEmptyDocument(), ...partial };
+}
+
+describe('create-line and create-segment', () => {
+  function baseDocument(): Document {
+    return docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 4, z: 0 },
+        { id: 'd', x: 2, y: 2, z: 6 },
+      ],
+      lines: [{ id: 'l0', pointIds: ['a', 'b'] }],
+      segments: [{ id: 's0', pointIds: ['a', 'c'] }],
+      dependencies: [{ entityId: 'l0', dependsOn: 'a' }],
+    });
+  }
+
+  it('inserts with and without index, creates no edges and restores via inverse and undo/redo', () => {
+    const original = baseDocument();
+
+    const lineAppend = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'l1', pointIds: ['b', 'c'] },
+      }),
+    );
+    expect(lineAppend.document.lines.map((line) => line.id)).toEqual(['l0', 'l1']);
+    expect(lineAppend.document.segments).toEqual(original.segments);
+    expect(lineAppend.document.points).toEqual(original.points);
+    expect(lineAppend.document.dependencies).toEqual(original.dependencies);
+    expect(lineAppend.inverse).toEqual({ type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'l1' });
+    expect(expectOk(applyCommand(lineAppend.document, lineAppend.inverse)).document).toEqual(
+      original,
+    );
+
+    const lineInsert = expectOk(
+      applyCommand(lineAppend.document, {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'l2', pointIds: ['a', 'd'] },
+        index: 1,
+      }),
+    );
+    expect(lineInsert.document.lines.map((line) => line.id)).toEqual(['l0', 'l2', 'l1']);
+
+    const segAppend = expectOk(
+      applyCommand(lineInsert.document, {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: 's1', pointIds: ['b', 'd'] },
+      }),
+    );
+    expect(segAppend.document.segments.map((segment) => segment.id)).toEqual(['s0', 's1']);
+    expect(segAppend.inverse).toEqual({ type: COMMAND_TYPES.DELETE_ENTITY, entityId: 's1' });
+
+    const segInsert = expectOk(
+      applyCommand(segAppend.document, {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: 's2', pointIds: ['c', 'd'] },
+        index: 0,
+      }),
+    );
+    expect(segInsert.document.segments.map((segment) => segment.id)).toEqual(['s2', 's0', 's1']);
+    expect(segInsert.document.lines.map((line) => line.id)).toEqual(['l0', 'l2', 'l1']);
+
+    const h0 = expectOk(createHistory());
+    const executedLine = expectOk(
+      executeCommand(original, h0, {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'l-new', pointIds: ['c', 'd'] },
+      }),
+    );
+    expect(executedLine.history.past).toHaveLength(1);
+    const undoneLine = expectOk(undo(executedLine.document, executedLine.history));
+    expect(undoneLine.document).toEqual(original);
+    expect(expectOk(redo(undoneLine.document, undoneLine.history)).document).toEqual(
+      executedLine.document,
+    );
+
+    const executedSegment = expectOk(
+      executeCommand(original, h0, {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: 's-new', pointIds: ['b', 'c'] },
+        index: 0,
+      }),
+    );
+    expect(executedSegment.document.segments.map((segment) => segment.id)).toEqual(['s-new', 's0']);
+    const undoneSegment = expectOk(undo(executedSegment.document, executedSegment.history));
+    expect(undoneSegment.document).toEqual(original);
+    expect(expectOk(redo(undoneSegment.document, undoneSegment.history)).document).toEqual(
+      executedSegment.document,
+    );
+  });
+
+  it('rejects invalid format and index with INVALID_COMMAND', () => {
+    const base = baseDocument();
+    const commands: Command[] = [
+      {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: '', pointIds: ['a', 'b'] },
+      },
+      {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'x', pointIds: ['a'] as unknown as [string, string] },
+      },
+      {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'x', pointIds: ['a', ''] },
+      },
+      {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'x', pointIds: ['a', 'b'] },
+        index: -1,
+      },
+      {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'x', pointIds: ['a', 'b'] },
+        index: 2,
+      },
+      {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'x', pointIds: ['a', 'b'] },
+        index: 0.5,
+      },
+      {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: '', pointIds: ['a', 'b'] },
+      },
+      {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: 'x', pointIds: ['a', 'b', 'c'] as unknown as [string, string] },
+      },
+      {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: 'x', pointIds: ['a', 'b'] },
+        index: 2,
+      },
+    ];
+
+    for (const command of commands) {
+      expect(expectError(applyCommand(base, command)).code).toBe(
+        DOMAIN_ERROR_CODES.INVALID_COMMAND,
+      );
+    }
+  });
+
+  it('rejects cross-collection DUPLICATE_ID before endpoint or degeneracy errors', () => {
+    const base = baseDocument();
+
+    const lineDupPoint = expectError(
+      applyCommand(base, {
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: { id: 'a', pointIds: ['ghost', 'ghost'] },
+      }),
+    );
+    expect(lineDupPoint.code).toBe(DOMAIN_ERROR_CODES.DUPLICATE_ID);
+
+    for (const id of ['s0', 'l0']) {
+      expect(
+        expectError(
+          applyCommand(base, {
+            type: COMMAND_TYPES.CREATE_LINE,
+            line: { id, pointIds: ['c', 'd'] },
+          }),
+        ).code,
+      ).toBe(DOMAIN_ERROR_CODES.DUPLICATE_ID);
+    }
+
+    for (const id of ['a', 'l0', 's0']) {
+      expect(
+        expectError(
+          applyCommand(base, {
+            type: COMMAND_TYPES.CREATE_SEGMENT,
+            segment: { id, pointIds: ['c', 'd'] },
+          }),
+        ).code,
+      ).toBe(DOMAIN_ERROR_CODES.DUPLICATE_ID);
+    }
+  });
+
+  it('rejects missing endpoints with ENTITY_NOT_FOUND before DEGENERATE_LINE', () => {
+    const base = baseDocument();
+
+    for (const pointIds of [
+      ['ghost', 'a'],
+      ['a', 'ghost'],
+      ['ghost', 'ghost'],
+    ] as [string, string][]) {
+      expect(
+        expectError(
+          applyCommand(base, {
+            type: COMMAND_TYPES.CREATE_LINE,
+            line: { id: 'l-missing', pointIds },
+          }),
+        ).code,
+      ).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+      expect(
+        expectError(
+          applyCommand(base, {
+            type: COMMAND_TYPES.CREATE_SEGMENT,
+            segment: { id: 's-missing', pointIds },
+          }),
+        ).code,
+      ).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+    }
+  });
+
+  it('rejects degenerate lines but allows zero-length segments in creation', () => {
+    const base = docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'a-coincident', x: 0, y: 0, z: 0 },
+        { id: 'a-near', x: 1e-10, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+      ],
+    });
+
+    for (const pointIds of [
+      ['a', 'a'],
+      ['a', 'a-coincident'],
+      ['a', 'a-near'],
+    ] as [string, string][]) {
+      const error = expectError(
+        applyCommand(base, {
+          type: COMMAND_TYPES.CREATE_LINE,
+          line: { id: 'l-bad', pointIds },
+        }),
+      );
+      expect(error.code).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+      expect(error.relatedIds).toEqual(['l-bad']);
+    }
+
+    const repeated = expectOk(
+      applyCommand(base, {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: 's-zero', pointIds: ['a', 'a'] },
+      }),
+    );
+    expect(repeated.document.segments).toEqual([{ id: 's-zero', pointIds: ['a', 'a'] }]);
+
+    const coincident = expectOk(
+      applyCommand(base, {
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: { id: 's-coincident', pointIds: ['a', 'a-coincident'] },
+      }),
+    );
+    expect(coincident.document.segments).toHaveLength(1);
+  });
+
+  it('never shares mutable pointIds tuples with input or across undo/redo', () => {
+    const original = baseDocument();
+    const lineTuple: [string, string] = ['b', 'd'];
+    const command: Command = {
+      type: COMMAND_TYPES.CREATE_LINE,
+      line: { id: 'l-copy', pointIds: lineTuple },
+    };
+
+    const applied = expectOk(applyCommand(original, command));
+    const createdLine = applied.document.lines[1];
+    expect(createdLine).toBeDefined();
+    expect(createdLine?.pointIds).not.toBe(lineTuple);
+    if (createdLine) {
+      createdLine.pointIds[0] = 'c';
+    }
+    expect(lineTuple).toEqual(['b', 'd']);
+    expect(original.lines[0]?.pointIds).toEqual(['a', 'b']);
+    expect(applied.document.segments[0]?.pointIds).not.toBe(original.segments[0]?.pointIds);
+
+    const executed = expectOk(executeCommand(original, expectOk(createHistory()), command));
+    const undone = expectOk(undo(executed.document, executed.history));
+    const redone = expectOk(redo(undone.document, undone.history));
+
+    expect(redone.document.lines[0]?.pointIds).toEqual(['a', 'b']);
+    expect(redone.document.lines[0]?.pointIds).not.toBe(original.lines[0]?.pointIds);
+    expect(redone.document.segments[0]?.pointIds).not.toBe(executed.document.segments[0]?.pointIds);
+    expect(redone.document.segments).toHaveLength(original.segments.length);
+  });
+});
+
+describe('set-entity-points', () => {
+  function baseDocument(): Document {
+    return docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'a2', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 4, z: 0 },
+        { id: 'd', x: 2, y: 2, z: 6 },
+      ],
+      lines: [
+        { id: 'l1', pointIds: ['a', 'b'] },
+        { id: 'l2', pointIds: ['b', 'c'] },
+      ],
+      segments: [{ id: 's1', pointIds: ['a', 'c'] }],
+      dependencies: [{ entityId: 'l1', dependsOn: 'a' }],
+    });
+  }
+
+  it('updates only pointIds of the target line or segment and restores via inverse and undo/redo', () => {
+    const original = baseDocument();
+    const h0 = expectOk(createHistory());
+
+    const lineApplied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_ENTITY_POINTS,
+        entityId: 'l1',
+        pointIds: ['d', 'a'],
+      }),
+    );
+    expect(lineApplied.document.lines).toEqual([
+      { id: 'l1', pointIds: ['d', 'a'] },
+      { id: 'l2', pointIds: ['b', 'c'] },
+    ]);
+    expect(lineApplied.document.segments).toEqual(original.segments);
+    expect(lineApplied.document.dependencies).toEqual(original.dependencies);
+    expect(lineApplied.inverse).toEqual({
+      type: COMMAND_TYPES.SET_ENTITY_POINTS,
+      entityId: 'l1',
+      pointIds: ['a', 'b'],
+    });
+    expect(expectOk(applyCommand(lineApplied.document, lineApplied.inverse)).document).toEqual(
+      original,
+    );
+
+    const segApplied = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_ENTITY_POINTS,
+        entityId: 's1',
+        pointIds: ['d', 'b'],
+      }),
+    );
+    expect(segApplied.document.segments).toEqual([{ id: 's1', pointIds: ['d', 'b'] }]);
+    expect(segApplied.document.lines).toEqual(original.lines);
+    expect(expectOk(applyCommand(segApplied.document, segApplied.inverse)).document).toEqual(
+      original,
+    );
+
+    for (const command of [
+      { type: COMMAND_TYPES.SET_ENTITY_POINTS, entityId: 'l1', pointIds: ['d', 'a'] },
+      { type: COMMAND_TYPES.SET_ENTITY_POINTS, entityId: 's1', pointIds: ['d', 'd'] },
+    ] as Command[]) {
+      const executed = expectOk(executeCommand(original, h0, command));
+      const undone = expectOk(undo(executed.document, executed.history));
+      expect(undone.document).toEqual(original);
+      expect(expectOk(redo(undone.document, undone.history)).document).toEqual(executed.document);
+    }
+  });
+
+  it('rejects invalid format, missing entities/endpoints and NO_OP in spec order', () => {
+    const original = baseDocument();
+
+    const invalidCommands: Command[] = [
+      { type: COMMAND_TYPES.SET_ENTITY_POINTS, entityId: '', pointIds: ['a', 'b'] },
+      {
+        type: COMMAND_TYPES.SET_ENTITY_POINTS,
+        entityId: 'l1',
+        pointIds: ['a'] as unknown as [string, string],
+      },
+      { type: COMMAND_TYPES.SET_ENTITY_POINTS, entityId: 'l1', pointIds: ['a', ''] },
+    ];
+    for (const command of invalidCommands) {
+      expect(expectError(applyCommand(original, command)).code).toBe(
+        DOMAIN_ERROR_CODES.INVALID_COMMAND,
+      );
+    }
+
+    for (const entityId of ['a', 'ghost']) {
+      expect(
+        expectError(
+          applyCommand(original, {
+            type: COMMAND_TYPES.SET_ENTITY_POINTS,
+            entityId,
+            pointIds: ['a', 'b'],
+          }),
+        ).code,
+      ).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+    }
+
+    const missingEndpoint = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_ENTITY_POINTS,
+        entityId: 'l1',
+        pointIds: ['ghost', 'ghost'],
+      }),
+    );
+    expect(missingEndpoint.code).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+
+    for (const pointIds of [
+      ['a', 'a'],
+      ['a', 'a2'],
+    ] as [string, string][]) {
+      const error = expectError(
+        applyCommand(original, {
+          type: COMMAND_TYPES.SET_ENTITY_POINTS,
+          entityId: 'l1',
+          pointIds,
+        }),
+      );
+      expect(error.code).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+      expect(error.relatedIds).toEqual(['l1']);
+    }
+
+    const manualDegenerate = docWithEntities({
+      points: original.points,
+      lines: [{ id: 'l-deg', pointIds: ['a', 'a'] }],
+      segments: [],
+      dependencies: [],
+    });
+    expect(
+      expectError(
+        applyCommand(manualDegenerate, {
+          type: COMMAND_TYPES.SET_ENTITY_POINTS,
+          entityId: 'l-deg',
+          pointIds: ['a', 'a'],
+        }),
+      ).code,
+    ).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+
+    for (const entityId of ['l1', 's1']) {
+      const tuple: [string, string] = entityId === 'l1' ? ['a', 'b'] : ['a', 'c'];
+      expect(
+        expectError(
+          applyCommand(original, {
+            type: COMMAND_TYPES.SET_ENTITY_POINTS,
+            entityId,
+            pointIds: tuple,
+          }),
+        ).code,
+      ).toBe(DOMAIN_ERROR_CODES.NO_OP_COMMAND);
+    }
+
+    expect(
+      expectOk(
+        applyCommand(original, {
+          type: COMMAND_TYPES.SET_ENTITY_POINTS,
+          entityId: 's1',
+          pointIds: ['a', 'a'],
+        }),
+      ).document.segments[0]?.pointIds,
+    ).toEqual(['a', 'a']);
+  });
+});
+
+describe('move-point with lines and segments', () => {
+  it('rejects normal move degenerating referencing lines atomically with relatedIds in line order', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+        { id: 'c', x: 4, y: 0, z: 0 },
+        { id: 'd', x: 0, y: 0, z: 4 },
+      ],
+      lines: [
+        { id: 'l-ca', pointIds: ['c', 'a'] },
+        { id: 'l-bc-already-degenerate', pointIds: ['b', 'c'] },
+        { id: 'l-ba', pointIds: ['b', 'a'] },
+      ],
+      segments: [{ id: 's-ab', pointIds: ['a', 'b'] }],
+      dependencies: [
+        { entityId: 'l-ca', dependsOn: 'a' },
+        { entityId: 'l-ba', dependsOn: 'a' },
+      ],
+    });
+    const h0 = expectOk(
+      executeCommand(original, expectOk(createHistory()), {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'd',
+        to: { x: 0, y: 0, z: 5 },
+      }),
+    ).history;
+    const historyBefore = structuredClone(h0);
+    const documentBefore = structuredClone(original);
+
+    const command: Command = {
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'a',
+      to: { x: 4, y: 0, z: 0 },
+      collision: COLLISION_MODES.KEEP_BOTH,
+    };
+    const appliedError = expectError(applyCommand(original, command));
+    expect(appliedError.code).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+    expect(appliedError.relatedIds).toEqual(['l-ca', 'l-ba']);
+
+    const execError = expectError(executeCommand(original, h0, command));
+    expect(execError.code).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+    expect(execError.relatedIds).toEqual(['l-ca', 'l-ba']);
+    expect(original).toEqual(documentBefore);
+    expect(h0).toEqual(historyBefore);
+  });
+
+  it('allows normal move that collapses a segment to zero length', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 3, z: 0 },
+      ],
+      lines: [{ id: 'l-bc', pointIds: ['b', 'c'] }],
+      segments: [
+        { id: 's-ab', pointIds: ['a', 'b'] },
+        { id: 's-aa', pointIds: ['a', 'a'] },
+      ],
+    });
+    const executed = expectOk(
+      executeCommand(original, expectOk(createHistory()), {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'a',
+        to: { x: 4, y: 0, z: 0 },
+      }),
+    );
+    expect(executed.document.points[0]).toEqual({ id: 'a', x: 4, y: 0, z: 0 });
+    expect(executed.document.segments).toEqual(original.segments);
+    expect(executed.document.lines).toEqual(original.lines);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    expect(expectOk(redo(undone.document, undone.history)).document).toEqual(executed.document);
+  });
+
+  it('prioritizes NO_OP_COMMAND and AMBIGUOUS_MERGE before DEGENERATE_LINE', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'a2', x: 0, y: 0, z: 0 },
+        { id: 'm1', x: 5, y: 5, z: 5 },
+        { id: 'm2', x: 5, y: 5, z: 5 },
+      ],
+      lines: [
+        { id: 'l-deg', pointIds: ['a', 'a'] },
+        { id: 'l-aa2', pointIds: ['a', 'a2'] },
+      ],
+    });
+
+    const noOp = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'a',
+        to: { x: 0, y: 0, z: 0 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+    expect(noOp.code).toBe(DOMAIN_ERROR_CODES.NO_OP_COMMAND);
+
+    const ambiguous = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'a',
+        to: { x: 5, y: 5, z: 5 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+    expect(ambiguous.code).toBe(DOMAIN_ERROR_CODES.AMBIGUOUS_MERGE);
+  });
+
+  it('rejects merge when a line joining source and target would collapse to [targetId, targetId]', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'source', x: 0, y: 0, z: 0 },
+        { id: 'target', x: 2, y: 2, z: 2 },
+        { id: 'other', x: 5, y: 5, z: 5 },
+      ],
+      lines: [
+        { id: 'l-st', pointIds: ['source', 'target'] },
+        { id: 'l-os', pointIds: ['other', 'source'] },
+        { id: 'l-ts', pointIds: ['target', 'source'] },
+      ],
+      segments: [{ id: 's-st', pointIds: ['source', 'target'] }],
+    });
+
+    const command: Command = {
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'source',
+      to: { x: 2, y: 2, z: 2 },
+      collision: COLLISION_MODES.MERGE,
+    };
+    const error = expectError(executeCommand(original, expectOk(createHistory()), command));
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+    expect(error.relatedIds).toEqual(['l-st', 'l-ts']);
+    expect(original.points).toHaveLength(3);
+    expect(original.lines[0]?.pointIds).toEqual(['source', 'target']);
+  });
+
+  it('merge remaps pointIds, collapses segments and restores exact state via inverse and undo/redo', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'other', x: 9, y: 9, z: 9 },
+        { id: 'source', x: 0, y: 0, z: 0 },
+        { id: 'target', x: 2, y: 3, z: 4 },
+        { id: 'tail', x: 7, y: 7, z: 7 },
+      ],
+      lines: [
+        { id: 'l-un', pointIds: ['tail', 'other'] },
+        { id: 'l-so', pointIds: ['source', 'other'] },
+        { id: 'l-ts', pointIds: ['tail', 'source'] },
+      ],
+      segments: [
+        { id: 's-st', pointIds: ['source', 'target'] },
+        { id: 's-us', pointIds: ['other', 'source'] },
+        { id: 's-ut', pointIds: ['other', 'target'] },
+      ],
+      dependencies: [
+        { entityId: 'l-so', dependsOn: 'source' },
+        { entityId: 'l-un', dependsOn: 'tail' },
+        { entityId: 's-us', dependsOn: 'source' },
+        { entityId: 's-us', dependsOn: 'other' },
+        { entityId: 'other', dependsOn: 'source' },
+      ],
+    });
+
+    const command: Command = {
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'source',
+      to: { x: 2, y: 3, z: 4 },
+      collision: COLLISION_MODES.MERGE,
+    };
+    const applied = expectOk(applyCommand(original, command));
+
+    expect(applied.document.points.map((point) => point.id)).toEqual(['other', 'target', 'tail']);
+    expect(applied.document.lines.map((line) => line.pointIds)).toEqual([
+      ['tail', 'other'],
+      ['target', 'other'],
+      ['tail', 'target'],
+    ]);
+    expect(applied.document.segments.map((segment) => segment.pointIds)).toEqual([
+      ['target', 'target'],
+      ['other', 'target'],
+      ['other', 'target'],
+    ]);
+
+    expect(applied.inverse.type).toBe(COMMAND_TYPES.BATCH);
+    if (applied.inverse.type !== COMMAND_TYPES.BATCH) {
+      throw new Error('Expected batch inverse');
+    }
+    const commands = applied.inverse.commands;
+    expect(commands[0]).toEqual({
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'source', x: 0, y: 0, z: 0 },
+      index: 1,
+    });
+    expect(commands[1]).toEqual({
+      type: COMMAND_TYPES.SET_ENTITY_POINTS,
+      entityId: 'l-so',
+      pointIds: ['source', 'other'],
+    });
+    expect(commands[2]).toEqual({
+      type: COMMAND_TYPES.SET_ENTITY_POINTS,
+      entityId: 'l-ts',
+      pointIds: ['tail', 'source'],
+    });
+    expect(commands[3]).toEqual({
+      type: COMMAND_TYPES.SET_ENTITY_POINTS,
+      entityId: 's-st',
+      pointIds: ['source', 'target'],
+    });
+    expect(commands[4]).toEqual({
+      type: COMMAND_TYPES.SET_ENTITY_POINTS,
+      entityId: 's-us',
+      pointIds: ['other', 'source'],
+    });
+    const trailing = commands.slice(5);
+    expect(trailing.length).toBeGreaterThan(0);
+    expect(trailing.every((sub) => sub.type === COMMAND_TYPES.SET_DEPENDENCIES)).toBe(true);
+
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+
+    const executed = expectOk(
+      executeCommand(original, expectOk(createHistory()), command, {
+        propagate: recomputeDependentEntity,
+      }),
+    );
+    expect(executed.history.past).toHaveLength(1);
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(executed.document);
+
+    expect(redone.document.segments[0]?.pointIds).not.toBe(original.segments[0]?.pointIds);
+    expect(redone.document.segments[0]?.pointIds).not.toBe(applied.document.segments[0]?.pointIds);
+    expect(original.segments[0]?.pointIds).toEqual(['source', 'target']);
+  });
+
+  it('also collapses a repeated-point segment [source, source] to [target, target] on merge', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'source', x: 0, y: 0, z: 0 },
+        { id: 'target', x: 3, y: 0, z: 0 },
+      ],
+      segments: [{ id: 's-ss', pointIds: ['source', 'source'] }],
+    });
+    const executed = expectOk(
+      executeCommand(original, expectOk(createHistory()), {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'source',
+        to: { x: 3, y: 0, z: 0 },
+        collision: COLLISION_MODES.MERGE,
+      }),
+    );
+    expect(executed.document.segments).toEqual([{ id: 's-ss', pointIds: ['target', 'target'] }]);
+    expect(expectOk(undo(executed.document, executed.history)).document).toEqual(original);
+  });
+});
+
+describe('set-dependencies with lines and segments', () => {
+  function baseDocument(): Document {
+    return docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 4, z: 0 },
+      ],
+      lines: [
+        { id: 'l1', pointIds: ['a', 'b'] },
+        { id: 'l2', pointIds: ['b', 'c'] },
+      ],
+      segments: [{ id: 's1', pointIds: ['a', 'c'] }],
+      dependencies: [
+        { entityId: 'l1', dependsOn: 'a' },
+        { entityId: 's1', dependsOn: 'a' },
+        { entityId: 'b', dependsOn: 'c' },
+      ],
+    });
+  }
+
+  it('accepts line and segment entityId and restores previous block on undo', () => {
+    const original = baseDocument();
+
+    const lineExecuted = expectOk(
+      executeCommand(original, expectOk(createHistory()), {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'l1',
+        dependsOn: ['b', 'c'],
+        index: 0,
+      }),
+    );
+    expect(lineExecuted.document.dependencies).toEqual([
+      { entityId: 'l1', dependsOn: 'b' },
+      { entityId: 'l1', dependsOn: 'c' },
+      { entityId: 's1', dependsOn: 'a' },
+      { entityId: 'b', dependsOn: 'c' },
+    ]);
+    const lineUndone = expectOk(undo(lineExecuted.document, lineExecuted.history));
+    expect(lineUndone.document).toEqual(original);
+    expect(expectOk(redo(lineUndone.document, lineUndone.history)).document).toEqual(
+      lineExecuted.document,
+    );
+
+    const segExecuted = expectOk(
+      executeCommand(original, expectOk(createHistory()), {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 's1',
+        dependsOn: ['b'],
+        index: 1,
+      }),
+    );
+    expect(segExecuted.document.dependencies).toEqual([
+      { entityId: 'l1', dependsOn: 'a' },
+      { entityId: 's1', dependsOn: 'b' },
+      { entityId: 'b', dependsOn: 'c' },
+    ]);
+    expect(expectOk(undo(segExecuted.document, segExecuted.history)).document).toEqual(original);
+
+    const propagated = expectOk(propagateChange(original, ['l1', 's1'], recomputeDependentEntity));
+    expect(propagated.document).toEqual(original);
+    expect(propagated.inverse).toBeNull();
+    expect(expectError(propagateChange(original, ['ghost'], recomputeDependentEntity)).code).toBe(
+      DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND,
+    );
+  });
+
+  it('rejects dependsOn pointing to lines or segments with ENTITY_NOT_FOUND', () => {
+    const original = baseDocument();
+    for (const command of [
+      { type: COMMAND_TYPES.SET_DEPENDENCIES, entityId: 'l1', dependsOn: ['l1'] },
+      { type: COMMAND_TYPES.SET_DEPENDENCIES, entityId: 's1', dependsOn: ['l2'] },
+      { type: COMMAND_TYPES.SET_DEPENDENCIES, entityId: 'a', dependsOn: ['s1'] },
+      { type: COMMAND_TYPES.SET_DEPENDENCIES, entityId: 'l1', dependsOn: ['a', 's1'] },
+    ] as Command[]) {
+      expect(expectError(applyCommand(original, command)).code).toBe(
+        DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND,
+      );
+    }
+  });
+
+  it('makes point-line cycles impossible and rejects point-point DEPENDENCY_CYCLE', () => {
+    const original = baseDocument();
+
+    expect(
+      expectError(
+        applyCommand(original, {
+          type: COMMAND_TYPES.SET_DEPENDENCIES,
+          entityId: 'a',
+          dependsOn: ['l1'],
+        }),
+      ).code,
+    ).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+
+    const aOnB = expectOk(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'a',
+        dependsOn: ['b'],
+      }),
+    );
+    const cycle = expectError(
+      applyCommand(aOnB.document, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'b',
+        dependsOn: ['a'],
+      }),
+    );
+    expect(cycle.code).toBe(DOMAIN_ERROR_CODES.DEPENDENCY_CYCLE);
+
+    const self = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.SET_DEPENDENCIES,
+        entityId: 'l1',
+        dependsOn: ['l1'],
+      }),
+    );
+    expect(self.code).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+  });
+});
+
+describe('delete-entity on points, lines and segments', () => {
+  function mixedDocument(): Document {
+    return docWithEntities({
+      points: [
+        { id: 'p0', x: 0, y: 0, z: 0 },
+        { id: 'p1', x: 1, y: 0, z: 0 },
+        { id: 'p2', x: 2, y: 0, z: 0 },
+        { id: 'p3', x: 3, y: 0, z: 0 },
+        { id: 'p4', x: 4, y: 0, z: 0 },
+      ],
+      lines: [
+        { id: 'l0', pointIds: ['p0', 'p1'] },
+        { id: 'l1', pointIds: ['p2', 'p1'] },
+        { id: 'l2', pointIds: ['p3', 'p4'] },
+      ],
+      segments: [
+        { id: 's0', pointIds: ['p1', 'p2'] },
+        { id: 's1', pointIds: ['p3', 'p0'] },
+      ],
+      dependencies: [
+        { entityId: 'p1', dependsOn: 'p0' },
+        { entityId: 'l1', dependsOn: 'p2' },
+        { entityId: 'l1', dependsOn: 'p1' },
+        { entityId: 's1', dependsOn: 'p3' },
+        { entityId: 'l0', dependsOn: 'p1' },
+      ],
+    });
+  }
+
+  it('reject works on lines and segments and restores via inverse and undo/redo', () => {
+    const original = mixedDocument();
+
+    const lineApplied = expectOk(
+      applyCommand(original, { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'l1' }),
+    );
+    expect(lineApplied.document.lines.map((line) => line.id)).toEqual(['l0', 'l2']);
+    expect(lineApplied.document.dependencies).toEqual([
+      { entityId: 'p1', dependsOn: 'p0' },
+      { entityId: 's1', dependsOn: 'p3' },
+      { entityId: 'l0', dependsOn: 'p1' },
+    ]);
+    expect(lineApplied.inverse).toEqual({
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        {
+          type: COMMAND_TYPES.CREATE_LINE,
+          line: { id: 'l1', pointIds: ['p2', 'p1'] },
+          index: 1,
+        },
+        {
+          type: COMMAND_TYPES.SET_DEPENDENCIES,
+          entityId: 'l1',
+          dependsOn: ['p2', 'p1'],
+          index: 1,
+        },
+      ],
+    });
+    expect(expectOk(applyCommand(lineApplied.document, lineApplied.inverse)).document).toEqual(
+      original,
+    );
+
+    const segApplied = expectOk(
+      applyCommand(original, { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 's1' }),
+    );
+    expect(segApplied.document.segments.map((segment) => segment.id)).toEqual(['s0']);
+    expect(expectOk(applyCommand(segApplied.document, segApplied.inverse)).document).toEqual(
+      original,
+    );
+
+    for (const entityId of ['l2', 's0']) {
+      const noEdges = expectOk(
+        applyCommand(original, { type: COMMAND_TYPES.DELETE_ENTITY, entityId }),
+      );
+      expect(noEdges.inverse.type).toBe(
+        entityId === 'l2' ? COMMAND_TYPES.CREATE_LINE : COMMAND_TYPES.CREATE_SEGMENT,
+      );
+    }
+
+    for (const entityId of ['l1', 's1']) {
+      const executed = expectOk(
+        executeCommand(original, expectOk(createHistory()), {
+          type: COMMAND_TYPES.DELETE_ENTITY,
+          entityId,
+          onDependents: 'reject',
+        }),
+      );
+      const undone = expectOk(undo(executed.document, executed.history));
+      expect(undone.document).toEqual(original);
+      expect(expectOk(redo(undone.document, undone.history)).document).toEqual(executed.document);
+    }
+
+    const rejectPoint = expectError(
+      applyCommand(original, {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'p1',
+        onDependents: 'reject',
+      }),
+    );
+    expect(rejectPoint.code).toBe(DOMAIN_ERROR_CODES.HAS_DEPENDENTS);
+    expect([...(rejectPoint.relatedIds ?? [])].sort()).toEqual(['l0', 'l1']);
+    expect(original.lines).toHaveLength(3);
+  });
+
+  it('cascade deletes mixed closure and restores create-point, create-line, create-segment and edge blocks', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'p-a', x: 0, y: 0, z: 0 },
+        { id: 'p-b', x: 1, y: 0, z: 0 },
+        { id: 'p-c', x: 2, y: 0, z: 0 },
+        { id: 'p-d', x: 3, y: 0, z: 0 },
+      ],
+      lines: [
+        { id: 'line-l0', pointIds: ['p-a', 'p-c'] },
+        { id: 'line-l', pointIds: ['p-b', 'p-c'] },
+        { id: 'line-l2', pointIds: ['p-a', 'p-d'] },
+      ],
+      segments: [
+        { id: 'seg-s0', pointIds: ['p-a', 'p-b'] },
+        { id: 'seg-s', pointIds: ['p-b', 'p-d'] },
+        { id: 'seg-s2', pointIds: ['p-c', 'p-d'] },
+      ],
+      dependencies: [
+        { entityId: 'line-l0', dependsOn: 'p-a' },
+        { entityId: 'line-l', dependsOn: 'p-b' },
+        { entityId: 'line-l', dependsOn: 'p-c' },
+        { entityId: 'p-d', dependsOn: 'p-b' },
+        { entityId: 'seg-s', dependsOn: 'p-d' },
+        { entityId: 'seg-s', dependsOn: 'p-b' },
+        { entityId: 'line-l2', dependsOn: 'p-a' },
+        { entityId: 'seg-s2', dependsOn: 'p-c' },
+      ],
+    });
+
+    const command: Command = {
+      type: COMMAND_TYPES.DELETE_ENTITY,
+      entityId: 'p-b',
+      onDependents: 'cascade',
+    };
+    const applied = expectOk(applyCommand(original, command));
+
+    expect(applied.document.points.map((point) => point.id)).toEqual(['p-a', 'p-c']);
+    expect(applied.document.lines.map((line) => line.id)).toEqual(['line-l0', 'line-l2']);
+    expect(applied.document.segments.map((segment) => segment.id)).toEqual(['seg-s0', 'seg-s2']);
+    expect(applied.document.dependencies).toEqual([
+      { entityId: 'line-l0', dependsOn: 'p-a' },
+      { entityId: 'line-l2', dependsOn: 'p-a' },
+      { entityId: 'seg-s2', dependsOn: 'p-c' },
+    ]);
+
+    expect(applied.inverse.type).toBe(COMMAND_TYPES.BATCH);
+    if (applied.inverse.type !== COMMAND_TYPES.BATCH) {
+      throw new Error('Expected batch inverse');
+    }
+    const kinds = applied.inverse.commands.map((sub) => sub.type);
+    expect(kinds).toEqual([
+      COMMAND_TYPES.CREATE_POINT,
+      COMMAND_TYPES.CREATE_POINT,
+      COMMAND_TYPES.CREATE_LINE,
+      COMMAND_TYPES.CREATE_SEGMENT,
+      COMMAND_TYPES.SET_DEPENDENCIES,
+      COMMAND_TYPES.SET_DEPENDENCIES,
+      COMMAND_TYPES.SET_DEPENDENCIES,
+    ]);
+    expect(applied.inverse.commands[0]).toEqual({
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'p-b', x: 1, y: 0, z: 0 },
+      index: 1,
+    });
+    expect(applied.inverse.commands[1]).toEqual({
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: { id: 'p-d', x: 3, y: 0, z: 0 },
+      index: 3,
+    });
+    expect(applied.inverse.commands[2]).toEqual({
+      type: COMMAND_TYPES.CREATE_LINE,
+      line: { id: 'line-l', pointIds: ['p-b', 'p-c'] },
+      index: 1,
+    });
+    expect(applied.inverse.commands[3]).toEqual({
+      type: COMMAND_TYPES.CREATE_SEGMENT,
+      segment: { id: 'seg-s', pointIds: ['p-b', 'p-d'] },
+      index: 1,
+    });
+
+    expect(expectOk(applyCommand(applied.document, applied.inverse)).document).toEqual(original);
+
+    const executed = expectOk(executeCommand(original, expectOk(createHistory()), command));
+    expect(executed.history.past).toHaveLength(1);
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    expect(expectOk(redo(undone.document, undone.history)).document).toEqual(executed.document);
+
+    expect(undone.document.lines[1]?.pointIds).not.toBe(original.lines[1]?.pointIds);
+    expect(original.lines[1]?.pointIds).toEqual(['p-b', 'p-c']);
+  });
+
+  it('flat batch of cascade deletes with overlapping closures undoes and redoes in one step', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'point-b', x: 0, y: 0, z: 0 },
+        { id: 'point-x', x: 5, y: 0, z: 0 },
+        { id: 'point-a', x: 10, y: 0, z: 0 },
+      ],
+      lines: [
+        { id: 'line-l', pointIds: ['point-a', 'point-b'] },
+        { id: 'line-keep', pointIds: ['point-x', 'point-a'] },
+      ],
+      segments: [{ id: 'seg-s', pointIds: ['point-b', 'point-x'] }],
+      dependencies: [
+        { entityId: 'line-l', dependsOn: 'point-a' },
+        { entityId: 'line-l', dependsOn: 'point-b' },
+        { entityId: 'line-keep', dependsOn: 'point-x' },
+        { entityId: 'seg-s', dependsOn: 'point-b' },
+      ],
+    });
+
+    const batchCommand: Command = {
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        {
+          type: COMMAND_TYPES.DELETE_ENTITY,
+          entityId: 'point-a',
+          onDependents: 'cascade',
+        },
+        {
+          type: COMMAND_TYPES.DELETE_ENTITY,
+          entityId: 'point-b',
+          onDependents: 'cascade',
+        },
+      ],
+    };
+
+    const executed = expectOk(executeCommand(original, expectOk(createHistory()), batchCommand));
+    expect(executed.history.past).toHaveLength(1);
+    expect(executed.document.points.map((point) => point.id)).toEqual(['point-x']);
+    expect(executed.document.lines.map((line) => line.id)).toEqual(['line-keep']);
+    expect(executed.document.segments).toEqual([]);
+    expect(executed.document.dependencies).toEqual([
+      { entityId: 'line-keep', dependsOn: 'point-x' },
+    ]);
+
+    const plainApplied = expectOk(applyCommand(original, batchCommand));
+    expect(plainApplied.document).toEqual(executed.document);
+    expect(expectOk(applyCommand(plainApplied.document, plainApplied.inverse)).document).toEqual(
+      original,
+    );
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    expect(undone.history.past).toHaveLength(0);
+    const redone = expectOk(redo(undone.document, undone.history));
+    expect(redone.document).toEqual(executed.document);
+  });
+
+  it('flat batch deleting point-b then line-l explicitly restores all inverses in order', () => {
+    const original = docWithEntities({
+      points: [
+        { id: 'point-b', x: 0, y: 0, z: 0 },
+        { id: 'point-c', x: 5, y: 0, z: 0 },
+        { id: 'point-d', x: 9, y: 0, z: 0 },
+      ],
+      lines: [
+        { id: 'line-l', pointIds: ['point-c', 'point-d'] },
+        { id: 'line-m', pointIds: ['point-b', 'point-c'] },
+      ],
+      segments: [{ id: 'seg-s', pointIds: ['point-b', 'point-d'] }],
+      dependencies: [
+        { entityId: 'line-m', dependsOn: 'point-b' },
+        { entityId: 'line-l', dependsOn: 'point-c' },
+        { entityId: 'seg-s', dependsOn: 'point-b' },
+        { entityId: 'line-l', dependsOn: 'point-d' },
+      ],
+    });
+
+    const batchCommand: Command = {
+      type: COMMAND_TYPES.BATCH,
+      commands: [
+        { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'point-b', onDependents: 'cascade' },
+        { type: COMMAND_TYPES.DELETE_ENTITY, entityId: 'line-l', onDependents: 'cascade' },
+      ],
+    };
+    const executed = expectOk(executeCommand(original, expectOk(createHistory()), batchCommand));
+    expect(executed.document.points.map((point) => point.id)).toEqual(['point-c', 'point-d']);
+    expect(executed.document.lines).toEqual([]);
+    expect(executed.document.segments).toEqual([]);
+    expect(executed.document.dependencies).toEqual([]);
+    expect(executed.history.past).toHaveLength(1);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    expect(expectOk(redo(undone.document, undone.history)).document).toEqual(executed.document);
+  });
+
+  it('reports ENTITY_NOT_FOUND when deleting a missing entity in any collection', () => {
+    const error = expectError(
+      applyCommand(docWithEntities({}), {
+        type: COMMAND_TYPES.DELETE_ENTITY,
+        entityId: 'missing',
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+  });
+});
+
+describe('recomputeDependentEntity and propagation', () => {
+  function lineDoc(): Document {
+    return docWithEntities({
+      points: [
+        { id: 'a', x: 0, y: 0, z: 0 },
+        { id: 'b', x: 4, y: 0, z: 0 },
+        { id: 'c', x: 0, y: 4, z: 0 },
+      ],
+      lines: [{ id: 'line-l', pointIds: ['a', 'b'] }],
+      segments: [{ id: 'seg-s', pointIds: ['a', 'c'] }],
+      dependencies: [
+        { entityId: 'line-l', dependsOn: 'a' },
+        { entityId: 'seg-s', dependsOn: 'a' },
+      ],
+    });
+  }
+
+  it('executeCommand with { propagate: recomputeDependentEntity } adds no extra history entries and undo/redo are exact', () => {
+    const original = lineDoc();
+    const h0 = expectOk(createHistory());
+
+    const executed = expectOk(
+      executeCommand(
+        original,
+        h0,
+        {
+          type: COMMAND_TYPES.MOVE_POINT,
+          pointId: 'a',
+          to: { x: 1, y: 2, z: 3 },
+        },
+        { propagate: recomputeDependentEntity },
+      ),
+    );
+    expect(executed.history.past).toHaveLength(1);
+    expect(executed.history.past[0]).toEqual({
+      type: COMMAND_TYPES.MOVE_POINT,
+      pointId: 'a',
+      to: { x: 0, y: 0, z: 0 },
+      collision: COLLISION_MODES.KEEP_BOTH,
+    });
+    expect(executed.document.points[0]).toEqual({ id: 'a', x: 1, y: 2, z: 3 });
+    expect(executed.document.lines).toEqual(original.lines);
+    expect(executed.document.segments).toEqual(original.segments);
+
+    const undone = expectOk(undo(executed.document, executed.history));
+    expect(undone.document).toEqual(original);
+    expect(expectOk(redo(undone.document, undone.history)).document).toEqual(executed.document);
+  });
+
+  it('still requires propagation when dependents exist and options.propagate is omitted', () => {
+    const original = lineDoc();
+    const error = expectError(
+      executeCommand(original, expectOk(createHistory()), {
+        type: COMMAND_TYPES.MOVE_POINT,
+        pointId: 'a',
+        to: { x: 1, y: 2, z: 3 },
+      }),
+    );
+    expect(error.code).toBe(DOMAIN_ERROR_CODES.PROPAGATION_REQUIRED);
+    expect(error.relatedIds).toEqual(expect.arrayContaining(['line-l', 'seg-s']));
+  });
+
+  it('recomputeDependentEntity returns null command for points, segments and valid lines and errors for missing or degenerate lines', () => {
+    const original = lineDoc();
+    expect(recomputeDependentEntity(original, 'a')).toEqual({ ok: true, value: null });
+    expect(recomputeDependentEntity(original, 'seg-s')).toEqual({ ok: true, value: null });
+    expect(recomputeDependentEntity(original, 'line-l')).toEqual({ ok: true, value: null });
+
+    const missing = expectError(recomputeDependentEntity(original, 'ghost'));
+    expect(missing.code).toBe(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND);
+
+    const manualSameId = docWithEntities({
+      points: [{ id: 'a', x: 0, y: 0, z: 0 }],
+      lines: [{ id: 'line-deg', pointIds: ['a', 'a'] }],
+    });
+    const sameIdError = expectError(recomputeDependentEntity(manualSameId, 'line-deg'));
+    expect(sameIdError.code).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+    expect(sameIdError.relatedIds).toEqual(['line-deg']);
+
+    const manualCoincident = docWithEntities({
+      points: [
+        { id: 'a', x: 1, y: 2, z: 3 },
+        { id: 'b', x: 1, y: 2, z: 3 },
+      ],
+      lines: [{ id: 'line-deg', pointIds: ['a', 'b'] }],
+    });
+    const coincidentError = expectError(recomputeDependentEntity(manualCoincident, 'line-deg'));
+    expect(coincidentError.code).toBe(DOMAIN_ERROR_CODES.DEGENERATE_LINE);
+    expect(coincidentError.relatedIds).toEqual(['line-deg']);
+
+    const manualMissingEndpoint: Document = {
+      ...manualCoincident,
+      lines: [{ id: 'line-deg', pointIds: ['a', 'ghost'] }],
+    };
+    expect(expectError(recomputeDependentEntity(manualMissingEndpoint, 'line-deg')).code).toBe(
+      DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND,
     );
   });
 });
