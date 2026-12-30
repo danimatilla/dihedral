@@ -1,7 +1,7 @@
 import type { EntityId } from '../../domain/document';
 import type { PaperPoint } from '../../domain/point';
-import type { ProjectionKind, SceneProjection } from './paperScene';
-import type { PaperScene } from './paperScene';
+import { clipLineProjectionToRect } from './paperScene';
+import type { ProjectionKind, SceneBounds, SceneProjection, PaperScene } from './paperScene';
 import { screenToWorld, worldToScreen } from './viewport';
 import type { CanvasPoint, ViewportTransform } from './viewport';
 
@@ -15,7 +15,27 @@ export type HitCandidate = {
   distancePx: number;
 };
 
+export type StrokeHitCandidate = {
+  entityId: EntityId;
+  entityType: 'line' | 'segment';
+  kind: ProjectionKind;
+  distancePx: number;
+};
+
 type RankedCandidate = HitCandidate & { order: number };
+type RankedStrokeCandidate = StrokeHitCandidate & { order: number };
+
+function distanceToSegmentPx(point: CanvasPoint, a: CanvasPoint, b: CanvasPoint): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) {
+    return Math.hypot(point.x - a.x, point.y - a.y);
+  }
+
+  const t = Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq));
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
 
 export function hitTestProjections(
   point: CanvasPoint,
@@ -41,6 +61,73 @@ export function hitTestProjections(
     (first, second) => first.distancePx - second.distancePx || first.order - second.order,
   );
   return candidates.map(({ pointId, kind, distancePx }) => ({ pointId, kind, distancePx }));
+}
+
+export function hitTestStrokes(
+  point: CanvasPoint,
+  viewport: ViewportTransform,
+  scene: PaperScene,
+  visiblePaperRect: SceneBounds,
+): StrokeHitCandidate[] {
+  const candidates: RankedStrokeCandidate[] = [];
+  let order = 0;
+
+  for (const item of scene.lines) {
+    const clipped = clipLineProjectionToRect(item.geometry, visiblePaperRect);
+    if (!clipped) {
+      continue;
+    }
+
+    let distancePx: number;
+    if ('start' in clipped) {
+      distancePx = distanceToSegmentPx(
+        point,
+        worldToScreen(clipped.start, viewport),
+        worldToScreen(clipped.end, viewport),
+      );
+    } else {
+      const screen = worldToScreen(clipped.position, viewport);
+      distancePx = Math.hypot(point.x - screen.x, point.y - screen.y);
+    }
+
+    if (distancePx <= HIT_TEST_RADIUS_PX) {
+      candidates.push({
+        entityId: item.lineId,
+        entityType: 'line',
+        kind: item.kind,
+        distancePx,
+        order: order++,
+      });
+    }
+  }
+
+  for (const item of scene.segments) {
+    const distancePx = distanceToSegmentPx(
+      point,
+      worldToScreen(item.start, viewport),
+      worldToScreen(item.end, viewport),
+    );
+
+    if (distancePx <= HIT_TEST_RADIUS_PX) {
+      candidates.push({
+        entityId: item.segmentId,
+        entityType: 'segment',
+        kind: item.kind,
+        distancePx,
+        order: order++,
+      });
+    }
+  }
+
+  candidates.sort(
+    (first, second) => first.distancePx - second.distancePx || first.order - second.order,
+  );
+  return candidates.map(({ entityId, entityType, kind, distancePx }) => ({
+    entityId,
+    entityType,
+    kind,
+    distancePx,
+  }));
 }
 
 function isInside(
