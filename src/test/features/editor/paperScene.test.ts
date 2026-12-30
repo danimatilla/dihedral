@@ -5,7 +5,7 @@ import { EXAMPLE_DOCUMENT } from '../../../features/editor/exampleDocument';
 import { buildPaperScene, getSceneBounds, pointLetter } from '../../../features/editor/paperScene';
 
 describe('exampleDocument', () => {
-  it('is a valid v2 document', () => {
+  it('is a valid v3 document', () => {
     expect(parseDocument(EXAMPLE_DOCUMENT)).toEqual({
       ok: true,
       value: EXAMPLE_DOCUMENT,
@@ -13,8 +13,10 @@ describe('exampleDocument', () => {
   });
 
   it('contains the expected 7 points and no dependencies', () => {
-    expect(EXAMPLE_DOCUMENT.schemaVersion).toBe(2);
+    expect(EXAMPLE_DOCUMENT.schemaVersion).toBe(3);
     expect(EXAMPLE_DOCUMENT.points).toHaveLength(7);
+    expect(EXAMPLE_DOCUMENT.lines).toEqual([]);
+    expect(EXAMPLE_DOCUMENT.segments).toEqual([]);
     expect(EXAMPLE_DOCUMENT.dependencies).toEqual([]);
     expect(EXAMPLE_DOCUMENT.points.map((point) => point.id)).toEqual([
       'point-a',
@@ -109,8 +111,10 @@ describe('buildPaperScene', () => {
   it('returns an empty scene for an empty document', () => {
     expect(
       buildPaperScene({
-        schemaVersion: 2,
+        schemaVersion: 3,
         points: [],
+        lines: [],
+        segments: [],
         dependencies: [],
       }),
     ).toEqual({ projections: [] });

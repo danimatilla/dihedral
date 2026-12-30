@@ -6,7 +6,7 @@ import { EXAMPLE_DOCUMENT } from '../../../features/editor/exampleDocument';
 
 function createDocument(): Document {
   return {
-    schemaVersion: 2,
+    ...createEmptyDocument(),
     points: [
       { id: 'a', x: 1, y: 2, z: 3 },
       { id: 'b', x: 4, y: 5, z: 6 },

@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyDocument } from '../../domain/document';
 import { EDITOR_TOOLS, useDocumentStore } from '../../features/editor/documentStore';
 import { EXAMPLE_DOCUMENT } from '../../features/editor/exampleDocument';
 import { useEditorStore } from '../../features/editor/editorStore';
@@ -406,7 +407,7 @@ describe('PaperCanvas', () => {
 
   it('keeps a selected point among stacked coincident markers without duplicating', () => {
     const stacked = {
-      schemaVersion: 2 as const,
+      ...createEmptyDocument(),
       points: [
         { id: 'p1', x: 1, y: 2, z: 0 },
         { id: 'p2', x: 1, y: 2, z: 0 },
@@ -712,7 +713,7 @@ describe('PaperCanvas', () => {
 
   it('shows stack badges and chooses a stacked point by derived label', () => {
     const stacked = {
-      schemaVersion: 2 as const,
+      ...createEmptyDocument(),
       points: [
         { id: 'p1', x: 1, y: 2, z: 0 },
         { id: 'p2', x: 1, y: 2, z: 0 },

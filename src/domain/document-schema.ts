@@ -7,6 +7,8 @@ import {
   type DomainResult,
   type PointEntity,
 } from './document';
+import { createLine } from './line';
+import { DEFAULT_EPSILON } from './point';
 
 export type ParseDocumentResult = DomainResult<Document>;
 
@@ -26,29 +28,48 @@ const dependencyEdgeSchema = z
   })
   .strict();
 
+const pointIdsSchema = z.tuple([z.string().min(1), z.string().min(1)]);
+
+const lineEntitySchema = z
+  .object({
+    id: z.string().min(1),
+    pointIds: pointIdsSchema,
+  })
+  .strict();
+
+const segmentEntitySchema = z
+  .object({
+    id: z.string().min(1),
+    pointIds: pointIdsSchema,
+  })
+  .strict();
+
 type AddIssue = (message: string, path: (string | number)[]) => void;
 
-function validatePoints(points: readonly PointEntity[], addIssue: AddIssue): void {
+function validatePoints(points: readonly PointEntity[], addIssue: AddIssue): boolean {
   const seen = new Set<string>();
   for (const point of points) {
     if (seen.has(point.id)) {
       addIssue(`Duplicate point id: ${point.id}`, ['points']);
-      return;
+      return false;
     }
     seen.add(point.id);
   }
+  return true;
 }
 
 function validateDependencies(
   points: readonly PointEntity[],
   dependencies: readonly DependencyEdge[],
   addIssue: AddIssue,
+  allowedEntityIds?: ReadonlySet<string>,
 ): void {
   const pointIds = new Set(points.map((point) => point.id));
+  const entityIds = allowedEntityIds ?? pointIds;
   const seenEdges = new Set<string>();
 
   for (const edge of dependencies) {
-    if (!pointIds.has(edge.entityId)) {
+    if (!entityIds.has(edge.entityId)) {
       addIssue(`Unknown entity id: ${edge.entityId}`, ['dependencies']);
       return;
     }
@@ -78,6 +99,8 @@ const documentSchema = z
   .object({
     schemaVersion: z.literal(SCHEMA_VERSION),
     points: z.array(pointEntitySchema),
+    lines: z.array(lineEntitySchema),
+    segments: z.array(segmentEntitySchema),
     dependencies: z.array(dependencyEdgeSchema),
   })
   .strict()
@@ -85,7 +108,76 @@ const documentSchema = z
     const addIssue: AddIssue = (message, path) => {
       ctx.addIssue({ code: 'custom', message, path });
     };
-    validatePoints(document.points, addIssue);
+
+    if (!validatePoints(document.points, addIssue)) {
+      return;
+    }
+
+    const pointIds = new Set(document.points.map((point) => point.id));
+    const entityIds = new Set(pointIds);
+    for (const line of document.lines) {
+      if (entityIds.has(line.id)) {
+        addIssue(`Duplicate entity id: ${line.id}`, ['lines']);
+        return;
+      }
+      entityIds.add(line.id);
+    }
+    for (const segment of document.segments) {
+      if (entityIds.has(segment.id)) {
+        addIssue(`Duplicate entity id: ${segment.id}`, ['segments']);
+        return;
+      }
+      entityIds.add(segment.id);
+    }
+
+    const pointsById = new Map(document.points.map((point) => [point.id, point]));
+    for (const line of document.lines) {
+      for (const refId of line.pointIds) {
+        if (!pointIds.has(refId)) {
+          addIssue(`Unknown point reference id: ${refId}`, ['lines']);
+          return;
+        }
+      }
+    }
+    for (const segment of document.segments) {
+      for (const refId of segment.pointIds) {
+        if (!pointIds.has(refId)) {
+          addIssue(`Unknown point reference id: ${refId}`, ['segments']);
+          return;
+        }
+      }
+    }
+
+    for (const line of document.lines) {
+      if (line.pointIds[0] === line.pointIds[1]) {
+        addIssue(`Degenerate line: ${line.id}`, ['lines']);
+        return;
+      }
+      const pa = pointsById.get(line.pointIds[0]);
+      const pb = pointsById.get(line.pointIds[1]);
+      if (!pa || !pb || createLine(pa, pb, DEFAULT_EPSILON) === null) {
+        addIssue(`Degenerate line: ${line.id}`, ['lines']);
+        return;
+      }
+    }
+
+    validateDependencies(document.points, document.dependencies, addIssue, entityIds);
+  });
+
+const documentV2Schema = z
+  .object({
+    schemaVersion: z.literal(2),
+    points: z.array(pointEntitySchema),
+    dependencies: z.array(dependencyEdgeSchema),
+  })
+  .strict()
+  .superRefine((document, ctx) => {
+    const addIssue: AddIssue = (message, path) => {
+      ctx.addIssue({ code: 'custom', message, path });
+    };
+    if (!validatePoints(document.points, addIssue)) {
+      return;
+    }
     validateDependencies(document.points, document.dependencies, addIssue);
   });
 
@@ -164,21 +256,40 @@ export function migrateDocument(input: unknown): ParseDocumentResult {
   if (schemaVersion === SCHEMA_VERSION) {
     return parseDocument(value);
   }
-  if (schemaVersion !== 1) {
-    return invalidDocument('schemaVersion: Unsupported schema version');
+  if (schemaVersion === 1) {
+    const result = documentV1Schema.safeParse(value);
+    if (!result.success) {
+      return invalidDocument(formatZodError(result.error));
+    }
+
+    return {
+      ok: true,
+      value: {
+        schemaVersion: SCHEMA_VERSION,
+        points: result.data.points,
+        lines: [],
+        segments: [],
+        dependencies: [],
+      },
+    };
+  }
+  if (schemaVersion === 2) {
+    const result = documentV2Schema.safeParse(value);
+    if (!result.success) {
+      return invalidDocument(formatZodError(result.error));
+    }
+
+    return {
+      ok: true,
+      value: {
+        schemaVersion: SCHEMA_VERSION,
+        points: result.data.points,
+        lines: [],
+        segments: [],
+        dependencies: result.data.dependencies,
+      },
+    };
   }
 
-  const result = documentV1Schema.safeParse(value);
-  if (!result.success) {
-    return invalidDocument(formatZodError(result.error));
-  }
-
-  return {
-    ok: true,
-    value: {
-      schemaVersion: SCHEMA_VERSION,
-      points: result.data.points,
-      dependencies: [],
-    },
-  };
+  return invalidDocument('schemaVersion: Unsupported schema version');
 }

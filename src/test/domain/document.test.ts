@@ -36,7 +36,7 @@ function expectError(result: DomainResult<unknown>): DomainError {
 }
 
 function docWith(points: Document['points']): Document {
-  return { schemaVersion: SCHEMA_VERSION, points, dependencies: [] };
+  return { schemaVersion: SCHEMA_VERSION, points, lines: [], segments: [], dependencies: [] };
 }
 
 describe('domain constants', () => {
@@ -388,6 +388,8 @@ describe('reversibility', () => {
   it('merge reassigns source dependents to target, deduplicates, and restores exactly', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'source', x: 0, y: 0, z: 0 },
         { id: 'target', x: 1, y: 0, z: 0 },
@@ -431,6 +433,8 @@ describe('reversibility', () => {
   it('merge rejects when target depends on source with DEPENDENCY_CYCLE', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'source', x: 0, y: 0, z: 0 },
         { id: 'mid', x: 1, y: 0, z: 0 },
@@ -460,6 +464,8 @@ describe('reversibility', () => {
   it('merge to a free destination does not rewrite dependencies', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'p1', x: 0, y: 0, z: 0 },
         { id: 'p2', x: 1, y: 0, z: 0 },
@@ -966,6 +972,8 @@ describe('batch', () => {
 describe('delete-entity with dependents', () => {
   const chain: Document = {
     schemaVersion: SCHEMA_VERSION,
+    lines: [],
+    segments: [],
     points: [
       { id: 'root', x: 0, y: 0, z: 0 },
       { id: 'a', x: 1, y: 0, z: 0 },
@@ -1074,6 +1082,8 @@ describe('delete-entity with dependents', () => {
   it('cascade preserves surviving points and remaining edges and restores exact order', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 's1', x: 0, y: 0, z: 0 },
         { id: 'root', x: 1, y: 0, z: 0 },
@@ -1112,6 +1122,8 @@ describe('delete-entity with dependents', () => {
   it('cascade keeps unrelated points and edges in relative order and inverts exactly', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'survivor1', x: 0, y: 0, z: 0 },
         { id: 'root', x: 1, y: 0, z: 0 },
@@ -1183,6 +1195,8 @@ describe('propagateChange', () => {
   it('calls the handler in topological order, skips null and returns a single flat inverse', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'a', x: 0, y: 0, z: 0 },
         { id: 'b', x: 0, y: 0, z: 0 },
@@ -1312,6 +1326,8 @@ describe('executeCommand propagation', () => {
   it('requires a propagation handler and leaves document and history untouched', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'a', x: 0, y: 0, z: 0 },
         { id: 'b', x: 0, y: 0, z: 0 },
@@ -1341,6 +1357,8 @@ describe('executeCommand propagation', () => {
   it('applies base command and propagation in one atomic history step', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'a', x: 0, y: 0, z: 0 },
         { id: 'b', x: 0, y: 0, z: 0 },
@@ -1389,6 +1407,8 @@ describe('executeCommand propagation', () => {
   it('propagates only source dependents on merge and excludes target dependents', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'source', x: 0, y: 0, z: 0 },
         { id: 'target', x: 2, y: 0, z: 0 },
@@ -1454,6 +1474,8 @@ describe('executeCommand propagation', () => {
   it('propagates each batch subcommand in sequence and combines inverses atomically', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'a', x: 0, y: 0, z: 0 },
         { id: 'b', x: 0, y: 0, z: 0 },
@@ -1500,6 +1522,8 @@ describe('executeCommand propagation', () => {
   it('aborts a propagated batch atomically when a later subcommand fails', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'a', x: 0, y: 0, z: 0 },
         { id: 'b', x: 0, y: 0, z: 0 },
@@ -1533,6 +1557,8 @@ describe('executeCommand propagation', () => {
   it('trims propagated history entries atomically by history limit', () => {
     const original: Document = {
       schemaVersion: SCHEMA_VERSION,
+      lines: [],
+      segments: [],
       points: [
         { id: 'a', x: 0, y: 0, z: 0 },
         { id: 'b', x: 0, y: 0, z: 0 },

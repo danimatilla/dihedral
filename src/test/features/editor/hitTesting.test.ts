@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createEmptyDocument } from '../../../domain/document';
 import { buildPaperScene, PROJECTION_KINDS } from '../../../features/editor/paperScene';
 import type { SceneProjection } from '../../../features/editor/paperScene';
 import {
@@ -91,7 +92,7 @@ describe('hitTestProjections', () => {
 
 describe('getMarqueeSelection', () => {
   const scene = buildPaperScene({
-    schemaVersion: 2,
+    ...createEmptyDocument(),
     points: [
       { id: 'a', x: 1, y: 2, z: 3 },
       { id: 'b', x: 4, y: 5, z: -1 },

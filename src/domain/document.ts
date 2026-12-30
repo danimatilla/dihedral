@@ -9,7 +9,7 @@
 } from './dependencies';
 import type { Point3 } from './point';
 
-export const SCHEMA_VERSION = 2 as const;
+export const SCHEMA_VERSION = 3 as const;
 export const DEFAULT_HISTORY_LIMIT = 100;
 
 export type EntityId = string;
@@ -18,18 +18,36 @@ export type PointEntity = Point3 & {
   id: EntityId;
 };
 
+export type LineEntity = {
+  id: EntityId;
+  pointIds: [EntityId, EntityId];
+};
+
+export type SegmentEntity = {
+  id: EntityId;
+  pointIds: [EntityId, EntityId];
+};
+
 export type DocumentV1 = {
   schemaVersion: 1;
   points: PointEntity[];
 };
 
 export type DocumentV2 = {
-  schemaVersion: typeof SCHEMA_VERSION;
+  schemaVersion: 2;
   points: PointEntity[];
   dependencies: DependencyEdge[];
 };
 
-export type Document = DocumentV2;
+export type DocumentV3 = {
+  schemaVersion: typeof SCHEMA_VERSION;
+  points: PointEntity[];
+  lines: LineEntity[];
+  segments: SegmentEntity[];
+  dependencies: DependencyEdge[];
+};
+
+export type Document = DocumentV3;
 
 export const COMMAND_TYPES = {
   CREATE_POINT: 'create-point',
@@ -131,10 +149,24 @@ export type History = {
   limit: number;
 };
 
+function copyPointIds(pointIds: readonly [EntityId, EntityId]): [EntityId, EntityId] {
+  return [pointIds[0], pointIds[1]];
+}
+
+function cloneLineEntity(line: LineEntity): LineEntity {
+  return { id: line.id, pointIds: copyPointIds(line.pointIds) };
+}
+
+function cloneSegmentEntity(segment: SegmentEntity): SegmentEntity {
+  return { id: segment.id, pointIds: copyPointIds(segment.pointIds) };
+}
+
 export function createEmptyDocument(): Document {
   return {
     schemaVersion: SCHEMA_VERSION,
     points: [],
+    lines: [],
+    segments: [],
     dependencies: [],
   };
 }
@@ -175,6 +207,8 @@ function cloneDocument(document: Document): Document {
   return {
     schemaVersion: document.schemaVersion,
     points: document.points.map(clonePoint),
+    lines: document.lines.map(cloneLineEntity),
+    segments: document.segments.map(cloneSegmentEntity),
     dependencies: document.dependencies.map(cloneEdge),
   };
 }
@@ -225,6 +259,8 @@ function applyCreatePoint(document: Document, plan: CreatePointPlan): CommandExe
     document: {
       schemaVersion: document.schemaVersion,
       points,
+      lines: document.lines.map(cloneLineEntity),
+      segments: document.segments.map(cloneSegmentEntity),
       dependencies: document.dependencies.map(cloneEdge),
     },
     inverse: { type: COMMAND_TYPES.DELETE_ENTITY, entityId: plan.point.id },
@@ -379,6 +415,10 @@ function applyDeleteEntity(document: Document, plan: DeleteEntityPlan): CommandE
     document: {
       schemaVersion: document.schemaVersion,
       points: document.points.filter((point) => !plan.closure.has(point.id)).map(clonePoint),
+      lines: document.lines.filter((line) => !plan.closure.has(line.id)).map(cloneLineEntity),
+      segments: document.segments
+        .filter((segment) => !plan.closure.has(segment.id))
+        .map(cloneSegmentEntity),
       dependencies: document.dependencies
         .filter((edge) => !plan.closure.has(edge.entityId) && !plan.closure.has(edge.dependsOn))
         .map(cloneEdge),
@@ -562,6 +602,8 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
       document: {
         schemaVersion: document.schemaVersion,
         points: document.points.filter((point) => point.id !== plan.source.id).map(clonePoint),
+        lines: document.lines.map(cloneLineEntity),
+        segments: document.segments.map(cloneSegmentEntity),
         dependencies: plan.dependencies.map(cloneEdge),
       },
       inverse: plan.inverse,
@@ -582,6 +624,8 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
           z: plan.to.z,
         };
       }),
+      lines: document.lines.map(cloneLineEntity),
+      segments: document.segments.map(cloneSegmentEntity),
       dependencies: plan.dependencies.map(cloneEdge),
     },
     inverse: plan.inverse,
@@ -680,6 +724,8 @@ function applySetDependencies(document: Document, plan: SetDependenciesPlan): Co
     document: {
       schemaVersion: document.schemaVersion,
       points: document.points.map(clonePoint),
+      lines: document.lines.map(cloneLineEntity),
+      segments: document.segments.map(cloneSegmentEntity),
       dependencies: plan.dependencies,
     },
     inverse: plan.inverse,
