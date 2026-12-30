@@ -2,21 +2,27 @@
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyDocument } from '../../domain/document';
+import { createEmptyDocument, type Document } from '../../domain/document';
 import { EDITOR_TOOLS, useDocumentStore } from '../../features/editor/documentStore';
 import { EXAMPLE_DOCUMENT } from '../../features/editor/exampleDocument';
 import { useEditorStore } from '../../features/editor/editorStore';
 import { DRAG_THRESHOLD_PX } from '../../features/editor/hitTesting';
 import { PaperCanvas } from '../../components/PaperCanvas';
-import { buildPaperScene, getSceneBounds } from '../../features/editor/paperScene';
+import {
+  buildPaperScene,
+  clipLineProjectionToRect,
+  getSceneBounds,
+} from '../../features/editor/paperScene';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
   WHEEL_ZOOM_SENSITIVITY,
   fitBounds,
   panBy,
+  screenToWorld,
   worldToScreen,
   zoomAt,
+  type ViewportTransform,
 } from '../../features/editor/viewport';
 
 const SCENE = buildPaperScene(EXAMPLE_DOCUMENT);
@@ -94,7 +100,9 @@ describe('PaperCanvas', () => {
       'reference',
       'ground-line',
       'snap-guides',
+      'strokes',
       'projections',
+      'traces',
       'labels',
       'selection',
       'marquee',
@@ -105,6 +113,11 @@ describe('PaperCanvas', () => {
     const labels = container.querySelectorAll('g[data-layer="labels"] > *');
     expect(markers).toHaveLength(14);
     expect(labels).toHaveLength(14);
+    expect(container.querySelectorAll('g[data-layer="labels"] > text[data-label]')).toHaveLength(
+      14,
+    );
+    expect(container.querySelector('g[data-layer="strokes"]')?.childElementCount).toBe(0);
+    expect(container.querySelector('g[data-layer="traces"]')?.childElementCount).toBe(0);
 
     expect(container.querySelectorAll('circle[data-projection="horizontal"]')).toHaveLength(7);
     expect(container.querySelectorAll('polygon[data-projection="vertical"]')).toHaveLength(7);
@@ -448,7 +461,7 @@ describe('PaperCanvas', () => {
     clickCanvas(canvas, paperScreen(1, 2));
     expect(canvas).toHaveAttribute('data-stack-selector-open', 'true');
     expect(useDocumentStore.getState().document.points).toHaveLength(2);
-    expect(container.querySelectorAll('g[data-layer]')).toHaveLength(10);
+    expect(container.querySelectorAll('g[data-layer]')).toHaveLength(12);
   });
 
   it('returns to Select from Point with Escape when no drag is active', () => {
@@ -839,5 +852,584 @@ describe('PaperCanvas', () => {
     expect(useDocumentStore.getState().document.points.map((point) => point.id)).not.toContain(
       'point-a',
     );
+  });
+
+  describe('declarative strokes rendering', () => {
+    const LAYER_ORDER = [
+      'paper',
+      'grid',
+      'reference',
+      'ground-line',
+      'snap-guides',
+      'strokes',
+      'projections',
+      'traces',
+      'labels',
+      'selection',
+      'marquee',
+      'stack-badges',
+    ];
+    const PRIME = '′';
+
+    function renderDocument(doc: Document) {
+      useDocumentStore.setState({ document: doc, selectedIds: [] });
+      useEditorStore.setState({
+        hasInitialFit: true,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+      });
+      return render(<PaperCanvas scene={buildPaperScene(doc)} />);
+    }
+
+    function expectCoord(element: Element | null | undefined, name: string, value: number): void {
+      expect(element).not.toBeNull();
+      expect(Number(element!.getAttribute(name))).toBeCloseTo(value, 8);
+    }
+
+    function getVisiblePaperRect(viewport: ViewportTransform) {
+      const topLeft = screenToWorld({ x: 0, y: 0 }, viewport);
+      const bottomRight = screenToWorld({ x: SIZE.width, y: SIZE.height }, viewport);
+      return { minX: topLeft.x, maxX: bottomRight.x, minY: topLeft.y, maxY: bottomRight.y };
+    }
+
+    function expectNoReservedPointAttributes(root: Element): void {
+      for (const element of Array.from(root.querySelectorAll('*'))) {
+        expect(element.hasAttribute('data-projection')).toBe(false);
+        expect(element.hasAttribute('data-point-id')).toBe(false);
+        expect(element.hasAttribute('data-label')).toBe(false);
+      }
+    }
+
+    it('always mounts the 12 ordered layers even when empty', () => {
+      const { container } = renderDocument(createEmptyDocument());
+
+      const layers = Array.from(container.querySelectorAll('g[data-layer]')).map((group) =>
+        group.getAttribute('data-layer'),
+      );
+      expect(layers).toEqual(LAYER_ORDER);
+
+      for (const layer of LAYER_ORDER) {
+        expect(container.querySelector(`g[data-layer="${layer}"]`)).not.toBeNull();
+      }
+      for (const layer of ['strokes', 'projections', 'traces', 'labels', 'stack-badges']) {
+        expect(container.querySelector(`g[data-layer="${layer}"]`)?.childElementCount).toBe(0);
+      }
+    });
+
+    it('keeps point marker counts intact and adds no reserved attributes to stroke entities', () => {
+      const doc: Document = {
+        ...EXAMPLE_DOCUMENT,
+        lines: [{ id: 'l-1', pointIds: ['point-a', 'point-b'] }],
+        segments: [{ id: 's-1', pointIds: ['point-c', 'point-d'] }],
+      };
+      const { container } = renderDocument(doc);
+
+      expect(container.querySelectorAll('g[data-layer="projections"] > *')).toHaveLength(14);
+      expect(container.querySelectorAll('g[data-layer="labels"] > text[data-label]')).toHaveLength(
+        14,
+      );
+      expect(container.querySelectorAll('circle[data-projection="horizontal"]')).toHaveLength(7);
+      expect(container.querySelectorAll('polygon[data-projection="vertical"]')).toHaveLength(7);
+
+      expectNoReservedPointAttributes(
+        container.querySelector('g[data-layer="strokes"]') as Element,
+      );
+      expectNoReservedPointAttributes(container.querySelector('g[data-layer="traces"]') as Element);
+      for (const element of Array.from(
+        container.querySelectorAll(
+          '[data-testid="line-label"], [data-testid="trace-label"], [data-testid="stroke-selection-halo"]',
+        ),
+      )) {
+        expect(element.hasAttribute('data-projection')).toBe(false);
+        expect(element.hasAttribute('data-point-id')).toBe(false);
+        expect(element.hasAttribute('data-label')).toBe(false);
+      }
+    });
+
+    it('clips line-stroke to visiblePaperRect and recomputes on zoom and pan', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'pa', x: 1, y: 2, z: 1 },
+          { id: 'pb', x: 3, y: 4, z: 5 },
+        ],
+        lines: [{ id: 'l-clip', pointIds: ['pa', 'pb'] }],
+      };
+      const scene = buildPaperScene(doc);
+      const hGeometry = scene.lines.find(
+        (item) => item.lineId === 'l-clip' && item.kind === 'horizontal',
+      )!.geometry;
+
+      const { container } = renderDocument(doc);
+      expect(useEditorStore.getState().canvasSize).toEqual(SIZE);
+      const selector =
+        'g[data-layer="strokes"] line[data-testid="line-stroke"][data-kind="horizontal"]';
+
+      const initialStroke = container.querySelector(selector);
+      expectCoord(initialStroke, 'x1', 0);
+      expectCoord(initialStroke, 'y1', 40);
+      expectCoord(initialStroke, 'x2', 560);
+      expectCoord(initialStroke, 'y2', 600);
+
+      const assertMatchesViewport = () => {
+        const viewport = useEditorStore.getState().viewport;
+        const clip = clipLineProjectionToRect(hGeometry, getVisiblePaperRect(viewport));
+        expect(clip).not.toBeNull();
+        if (!clip || !('start' in clip)) {
+          return;
+        }
+        const start = worldToScreen(clip.start, viewport);
+        const end = worldToScreen(clip.end, viewport);
+        const stroke = container.querySelector(selector);
+        expectCoord(stroke, 'x1', start.x);
+        expectCoord(stroke, 'y1', start.y);
+        expectCoord(stroke, 'x2', end.x);
+        expectCoord(stroke, 'y2', end.y);
+      };
+
+      assertMatchesViewport();
+      const canvas = screen.getByTestId('paper-canvas');
+      fireEvent.wheel(canvas, { deltaY: -100, clientX: 200, clientY: 100 });
+
+      const zoomedViewport = useEditorStore.getState().viewport;
+      expect(zoomedViewport.zoom).not.toBe(1);
+      assertMatchesViewport();
+
+      canvas.setPointerCapture = vi.fn();
+      canvas.hasPointerCapture = vi.fn().mockReturnValue(true);
+      canvas.releasePointerCapture = vi.fn();
+      fireEvent.pointerDown(canvas, { button: 1, pointerId: 7, clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(canvas, { button: 1, pointerId: 7, clientX: 170, clientY: 145 });
+      fireEvent.pointerUp(canvas, { button: 1, pointerId: 7, clientX: 170, clientY: 145 });
+
+      expect(useEditorStore.getState().viewport).not.toEqual(zoomedViewport);
+      assertMatchesViewport();
+    });
+
+    it('renders line-point-projection circle for a point-collapsed line projection', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'pa', x: 3, y: 4, z: 1 },
+          { id: 'pb', x: 3, y: 4, z: 5 },
+        ],
+        lines: [{ id: 'l-vert', pointIds: ['pa', 'pb'] }],
+      };
+      const { container } = renderDocument(doc);
+
+      const circles = container.querySelectorAll('circle[data-testid="line-point-projection"]');
+      expect(circles).toHaveLength(1);
+      const circle = circles[0];
+      expect(circle).toHaveAttribute('data-line-id', 'l-vert');
+      expect(circle).toHaveAttribute('data-kind', 'horizontal');
+      expect(circle).toHaveAttribute('data-line-projection', 'point');
+      expect(circle).toHaveAttribute('r', '4');
+      expect(circle).toHaveAttribute('fill', 'var(--color-projection-horizontal)');
+      expect(circle).not.toHaveAttribute('data-selected');
+      expectCoord(circle, 'cx', 120);
+      expectCoord(circle, 'cy', 160);
+
+      expect(
+        container.querySelector(
+          'g[data-layer="strokes"] line[data-line-projection="line"][data-line-id="l-vert"][data-kind="vertical"]',
+        ),
+      ).not.toBeNull();
+    });
+
+    it('renders segment-stroke with exact screen endpoints and no segment labels', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'pa', x: 2, y: 3, z: 4 },
+          { id: 'pb', x: 6, y: 7, z: -2 },
+        ],
+        segments: [{ id: 's-1', pointIds: ['pa', 'pb'] }],
+      };
+      const { container } = renderDocument(doc);
+
+      const strokes = container.querySelectorAll(
+        'g[data-layer="strokes"] line[data-testid="segment-stroke"]',
+      );
+      expect(strokes).toHaveLength(2);
+
+      const [h, v] = Array.from(strokes);
+      expect(h).toHaveAttribute('data-segment-id', 's-1');
+      expect(h).toHaveAttribute('data-kind', 'horizontal');
+      expect(h).toHaveAttribute('stroke', 'var(--color-projection-horizontal)');
+      expect(h).toHaveAttribute('stroke-width', '2');
+      expect(h).toHaveAttribute('stroke-linecap', 'round');
+      expectCoord(h, 'x1', 80);
+      expectCoord(h, 'y1', 120);
+      expectCoord(h, 'x2', 240);
+      expectCoord(h, 'y2', 280);
+
+      expect(v).toHaveAttribute('data-kind', 'vertical');
+      expect(v).toHaveAttribute('stroke', 'var(--color-projection-vertical)');
+      expectCoord(v, 'x1', 80);
+      expectCoord(v, 'y1', -160);
+      expectCoord(v, 'x2', 240);
+      expectCoord(v, 'y2', 80);
+
+      expect(container.querySelectorAll('g[data-layer="labels"] [data-segment-id]')).toHaveLength(
+        0,
+      );
+      expect(container.querySelectorAll('text[data-testid="line-label"]')).toHaveLength(0);
+      expect(container.querySelectorAll('text[data-testid="trace-label"]')).toHaveLength(0);
+      for (const stroke of Array.from(strokes)) {
+        expect(stroke.hasAttribute('data-label')).toBe(false);
+      }
+    });
+
+    it('renders profile line with solid vertical before dashed horizontal and its plane labels', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'pa', x: 2, y: 1, z: 3 },
+          { id: 'pb', x: 2, y: 4, z: 6 },
+        ],
+        lines: [{ id: 'l-profile', pointIds: ['pa', 'pb'] }],
+      };
+      const { container } = renderDocument(doc);
+
+      const strokes = Array.from(
+        container.querySelectorAll('line[data-testid="line-stroke"][data-line-id="l-profile"]'),
+      );
+      expect(strokes).toHaveLength(2);
+
+      const [vertical, horizontal] = strokes;
+      expect(vertical).toHaveAttribute('data-kind', 'vertical');
+      expect(vertical).toHaveAttribute('data-profile', 'true');
+      expect(vertical).toHaveAttribute('data-line-projection', 'line');
+      expect(vertical).toHaveAttribute('stroke', 'var(--color-projection-vertical)');
+      expect(vertical).toHaveAttribute('stroke-width', '1.5');
+      expect(vertical).not.toHaveAttribute('stroke-dasharray');
+      expect(vertical).not.toHaveAttribute('data-label');
+
+      expect(horizontal).toHaveAttribute('data-kind', 'horizontal');
+      expect(horizontal).toHaveAttribute('data-profile', 'true');
+      expect(horizontal).toHaveAttribute('stroke-dasharray', '6 4');
+      expect(horizontal).toHaveAttribute('stroke', 'var(--color-projection-horizontal)');
+      expect(horizontal).not.toHaveAttribute('data-label');
+
+      const labels = Array.from(
+        container.querySelectorAll('g[data-layer="labels"] text[data-testid="line-label"]'),
+      );
+      expect(labels.map((label) => label.textContent)).toEqual([`r${PRIME}`, 'r']);
+      expect(labels[0]).toHaveAttribute('data-kind', 'vertical');
+      expect(labels[0]).toHaveAttribute('data-line-label', `r${PRIME}`);
+      expect(labels[0]).toHaveAttribute('fill', 'var(--color-projection-vertical)');
+      expect(labels[1]).toHaveAttribute('data-kind', 'horizontal');
+      expect(labels[1]).toHaveAttribute('data-line-label', 'r');
+      expect(labels[1]).toHaveAttribute('fill', 'var(--color-projection-horizontal)');
+      for (const label of labels) {
+        expect(label).not.toHaveAttribute('data-label');
+      }
+    });
+
+    it('renders non-profile line labels r and r′ on their own planes and profile-free strokes', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'pa', x: 1, y: 2, z: 1 },
+          { id: 'pb', x: 3, y: 4, z: 5 },
+        ],
+        lines: [{ id: 'l-oblique', pointIds: ['pa', 'pb'] }],
+      };
+      const scene = buildPaperScene(doc);
+      const viewport = { zoom: 1, panX: 0, panY: 0 };
+      const rect = getVisiblePaperRect(viewport);
+
+      const { container } = renderDocument(doc);
+
+      const strokes = Array.from(container.querySelectorAll('line[data-testid="line-stroke"]'));
+      expect(strokes).toHaveLength(2);
+      for (const stroke of strokes) {
+        expect(stroke).not.toHaveAttribute('data-profile');
+        expect(stroke).not.toHaveAttribute('stroke-dasharray');
+      }
+
+      const hScene = scene.lines.find((item) => item.kind === 'horizontal')!;
+      const vScene = scene.lines.find((item) => item.kind === 'vertical')!;
+      const hClip = clipLineProjectionToRect(hScene.geometry, rect);
+      const vClip = clipLineProjectionToRect(vScene.geometry, rect);
+      if (!hClip || !('start' in hClip) || !vClip || !('start' in vClip)) {
+        throw new Error('Expected infinite line clips');
+      }
+
+      const hLabel = container.querySelector(
+        'g[data-layer="labels"] text[data-testid="line-label"][data-kind="horizontal"]',
+      );
+      const vLabel = container.querySelector(
+        'g[data-layer="labels"] text[data-testid="line-label"][data-kind="vertical"]',
+      );
+
+      expect(hLabel?.textContent).toBe('r');
+      expect(hLabel).toHaveAttribute('data-line-label', 'r');
+      expect(hLabel).toHaveAttribute('fill', 'var(--color-projection-horizontal)');
+      expect(hLabel).not.toHaveAttribute('data-label');
+      expectCoord(
+        hLabel ?? null,
+        'x',
+        worldToScreen(hClip.start, viewport).x +
+          (worldToScreen(hClip.end, viewport).x - worldToScreen(hClip.start, viewport).x) * 0.35 -
+          6,
+      );
+
+      expect(vLabel?.textContent).toBe(`r${PRIME}`);
+      expect(vLabel).toHaveAttribute('data-line-label', `r${PRIME}`);
+      expect(vLabel).toHaveAttribute('fill', 'var(--color-projection-vertical)');
+      expect(vLabel).not.toHaveAttribute('data-label');
+      expectCoord(
+        vLabel ?? null,
+        'x',
+        worldToScreen(vClip.start, viewport).x +
+          (worldToScreen(vClip.end, viewport).x - worldToScreen(vClip.start, viewport).x) * 0.65 -
+          6,
+      );
+    });
+
+    it('renders trace-marker and trace-label only for point traces', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 1, y: 2, z: 1 },
+          { id: 'p2', x: 3, y: 4, z: 5 },
+          { id: 'p3', x: 0, y: 1, z: 2 },
+          { id: 'p4', x: 4, y: 3, z: 2 },
+          { id: 'p5', x: 1, y: 2, z: 0 },
+          { id: 'p6', x: 3, y: 4, z: 0 },
+        ],
+        lines: [
+          { id: 'l-oblique', pointIds: ['p1', 'p2'] },
+          { id: 'l-ph-parallel', pointIds: ['p3', 'p4'] },
+          { id: 'l-on-ph', pointIds: ['p5', 'p6'] },
+        ],
+      };
+      const { container } = renderDocument(doc);
+
+      const markers = container.querySelectorAll(
+        'g[data-layer="traces"] [data-testid="trace-marker"]',
+      );
+      expect(markers).toHaveLength(4);
+      expectNoReservedPointAttributes(container.querySelector('g[data-layer="traces"]') as Element);
+
+      const hCircle = container.querySelector(
+        'g[data-layer="traces"] circle[data-trace="horizontal"][data-line-id="l-oblique"]',
+      );
+      expect(hCircle).not.toBeNull();
+      expect(hCircle).toHaveAttribute('r', '3.5');
+      expect(hCircle).toHaveAttribute('fill', 'none');
+      expect(hCircle).toHaveAttribute('stroke', 'var(--color-projection-horizontal)');
+      expectCoord(hCircle, 'cx', 20);
+      expectCoord(hCircle, 'cy', 60);
+
+      const vRect = container.querySelector(
+        'g[data-layer="traces"] rect[data-trace="vertical"][data-line-id="l-oblique"]',
+      );
+      expect(vRect).not.toBeNull();
+      expect(vRect).toHaveAttribute('width', '6');
+      expect(vRect).toHaveAttribute('height', '6');
+      expect(vRect).toHaveAttribute('fill', 'none');
+      expect(vRect).toHaveAttribute('stroke', 'var(--color-projection-vertical)');
+      expectCoord(vRect, 'x', -43);
+      expectCoord(vRect, 'y', 117);
+
+      expect(
+        container.querySelectorAll('g[data-layer="traces"] [data-line-id="l-ph-parallel"]'),
+      ).toHaveLength(1);
+      expect(
+        container.querySelectorAll('g[data-layer="traces"] [data-line-id="l-on-ph"]'),
+      ).toHaveLength(1);
+      expect(
+        container.querySelector(
+          'g[data-layer="traces"] [data-line-id="l-on-ph"][data-trace="horizontal"]',
+        ),
+      ).toBeNull();
+
+      const labels = container.querySelectorAll(
+        'g[data-layer="labels"] text[data-testid="trace-label"]',
+      );
+      expect(labels).toHaveLength(4);
+
+      const hr = container.querySelector(
+        'text[data-testid="trace-label"][data-trace="horizontal"][data-line-id="l-oblique"]',
+      );
+      const vr = container.querySelector(
+        'text[data-testid="trace-label"][data-trace="vertical"][data-line-id="l-oblique"]',
+      );
+      expect(hr?.textContent).toBe('Hr');
+      expect(hr).toHaveAttribute('data-trace-label', 'Hr');
+      expect(hr).toHaveAttribute('fill', 'var(--color-projection-horizontal)');
+      expect(hr).not.toHaveAttribute('data-label');
+      expectCoord(hr ?? null, 'x', 28);
+      expectCoord(hr ?? null, 'y', 52);
+
+      expect(vr?.textContent).toBe('Vr');
+      expect(vr).toHaveAttribute('data-trace-label', 'Vr');
+      expect(vr).toHaveAttribute('fill', 'var(--color-projection-vertical)');
+      expect(vr).not.toHaveAttribute('data-label');
+      expectCoord(vr ?? null, 'x', -32);
+      expectCoord(vr ?? null, 'y', 112);
+
+      expect(
+        container.querySelector(
+          'text[data-testid="trace-label"][data-trace="horizontal"][data-line-id="l-ph-parallel"]',
+        ),
+      ).toBeNull();
+      expect(
+        container.querySelector(
+          'text[data-testid="trace-label"][data-trace="horizontal"][data-line-id="l-on-ph"]',
+        ),
+      ).toBeNull();
+    });
+
+    it('renders stroke-selection-halo for selected lines and segments before point halos', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'pa', x: 1, y: 2, z: 1 },
+          { id: 'pb', x: 3, y: 4, z: 5 },
+          { id: 'pc', x: 2, y: 3, z: 4 },
+          { id: 'pd', x: 6, y: 7, z: -2 },
+          { id: 'pe', x: 5, y: 6, z: 1 },
+          { id: 'pf', x: 5, y: 6, z: 4 },
+        ],
+        lines: [
+          { id: 'l-1', pointIds: ['pa', 'pb'] },
+          { id: 'l-vert', pointIds: ['pe', 'pf'] },
+        ],
+        segments: [{ id: 's-1', pointIds: ['pc', 'pd'] }],
+      };
+      const { container } = renderDocument(doc);
+
+      act(() => {
+        useDocumentStore.getState().setSelection(['l-1', 's-1', 'l-vert', 'pa']);
+      });
+
+      const lineHalos = container.querySelectorAll(
+        'g[data-layer="selection"] [data-testid="stroke-selection-halo"][data-line-id="l-1"]',
+      );
+      expect(lineHalos).toHaveLength(2);
+      for (const halo of Array.from(lineHalos)) {
+        expect(halo).toHaveAttribute('stroke', 'var(--color-selection)');
+        expect(halo).toHaveAttribute('stroke-width', '6');
+        expect(halo).toHaveAttribute('stroke-opacity', '0.35');
+        expect(halo).toHaveAttribute('stroke-linecap', 'round');
+      }
+
+      const segmentHalos = container.querySelectorAll(
+        'g[data-layer="selection"] [data-testid="stroke-selection-halo"][data-segment-id="s-1"]',
+      );
+      expect(segmentHalos).toHaveLength(2);
+
+      const collapsedHalo = container.querySelector(
+        'circle[data-testid="stroke-selection-halo"][data-line-id="l-vert"][data-kind="horizontal"]',
+      );
+      expect(collapsedHalo).not.toBeNull();
+      expect(collapsedHalo).toHaveAttribute('r', '8');
+      expect(collapsedHalo).toHaveAttribute('fill', 'none');
+      expect(collapsedHalo).toHaveAttribute('stroke', 'var(--color-selection)');
+      expectCoord(collapsedHalo, 'cx', 200);
+      expectCoord(collapsedHalo, 'cy', 240);
+
+      const selectionChildren = Array.from(
+        container.querySelector('g[data-layer="selection"]')?.children ?? [],
+      );
+      let lastStrokeHaloIndex = -1;
+      let firstPointHaloIndex = -1;
+      selectionChildren.forEach((child, index) => {
+        const testId = child.getAttribute('data-testid');
+        if (testId === 'stroke-selection-halo') {
+          lastStrokeHaloIndex = index;
+        }
+        if (testId === 'selection-halo' && firstPointHaloIndex === -1) {
+          firstPointHaloIndex = index;
+        }
+      });
+      expect(lastStrokeHaloIndex).toBeGreaterThanOrEqual(0);
+      expect(firstPointHaloIndex).toBeGreaterThan(lastStrokeHaloIndex);
+      expectNoReservedPointAttributesOnStrokeHalos(container);
+    });
+
+    it('shows stack badges only when activeTool is select or point', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 1, y: 2, z: 0 },
+          { id: 'p2', x: 1, y: 2, z: 0 },
+        ],
+      };
+      const { container } = renderDocument(doc);
+      const badgesSelector = 'g[data-layer="stack-badges"] [data-testid="stack-badge"]';
+
+      expect(container.querySelector('g[data-layer="stack-badges"]')).not.toBeNull();
+      expect(container.querySelectorAll(badgesSelector)).toHaveLength(2);
+
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+      });
+      expect(container.querySelectorAll(badgesSelector)).toHaveLength(2);
+
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      });
+      expect(container.querySelector('g[data-layer="stack-badges"]')).not.toBeNull();
+      expect(container.querySelector('g[data-layer="stack-badges"]')?.childElementCount).toBe(0);
+      expect(container.querySelectorAll(badgesSelector)).toHaveLength(0);
+
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.SEGMENT);
+      });
+      expect(container.querySelector('g[data-layer="stack-badges"]')?.childElementCount).toBe(0);
+
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.SELECT);
+      });
+      expect(container.querySelectorAll(badgesSelector)).toHaveLength(2);
+    });
+
+    it('uses only CSS tokens for SVG stroke and fill attributes with no hex colors', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'pa', x: 1, y: 2, z: 1 },
+          { id: 'pb', x: 3, y: 4, z: 5 },
+          { id: 'pc', x: 2, y: 1, z: 3 },
+          { id: 'pd', x: 2, y: 4, z: 6 },
+          { id: 'pe', x: 5, y: 6, z: 1 },
+          { id: 'pf', x: 5, y: 6, z: 4 },
+        ],
+        lines: [
+          { id: 'l-1', pointIds: ['pa', 'pb'] },
+          { id: 'l-2', pointIds: ['pc', 'pd'] },
+          { id: 'l-3', pointIds: ['pe', 'pf'] },
+        ],
+        segments: [{ id: 's-1', pointIds: ['pa', 'pc'] }],
+      };
+      const { container } = renderDocument(doc);
+      act(() => {
+        useDocumentStore.getState().setSelection(['l-1', 'l-3', 's-1', 'pa']);
+      });
+
+      for (const element of Array.from(container.querySelectorAll('svg, svg *'))) {
+        for (const attr of ['stroke', 'fill']) {
+          const value = element.getAttribute(attr);
+          if (value === null) {
+            continue;
+          }
+          expect(value.startsWith('#')).toBe(false);
+          expect(value === 'none' || /^var\(--color-[a-z0-9-]+\)$/.test(value)).toBe(true);
+        }
+      }
+    });
+
+    function expectNoReservedPointAttributesOnStrokeHalos(container: HTMLElement): void {
+      for (const halo of Array.from(
+        container.querySelectorAll('[data-testid="stroke-selection-halo"]'),
+      )) {
+        expect(halo.hasAttribute('data-point-id')).toBe(false);
+        expect(halo.hasAttribute('data-projection')).toBe(false);
+        expect(halo.hasAttribute('data-label')).toBe(false);
+      }
+    }
   });
 });

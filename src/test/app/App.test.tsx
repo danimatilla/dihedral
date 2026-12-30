@@ -97,8 +97,10 @@ describe('App', () => {
 
     expect(screen.getByTestId('select-tool')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('point-tool')).toBeEnabled();
+    expect(screen.getByTestId('line-tool')).toBeEnabled();
+    expect(screen.getByTestId('segment-tool')).toBeEnabled();
 
-    for (const tool of ['Recta', 'Segmento', 'Plano']) {
+    for (const tool of ['Plano']) {
       expect(screen.getByRole('button', { name: tool })).toBeDisabled();
     }
 

@@ -4,9 +4,11 @@ import type { EditorTool } from '../features/editor/documentStore';
 const ENABLED_TOOLS: { label: string; id: EditorTool; testId: string }[] = [
   { label: 'Seleccionar', id: EDITOR_TOOLS.SELECT, testId: 'select-tool' },
   { label: 'Punto', id: EDITOR_TOOLS.POINT, testId: 'point-tool' },
+  { label: 'Recta', id: EDITOR_TOOLS.LINE, testId: 'line-tool' },
+  { label: 'Segmento', id: EDITOR_TOOLS.SEGMENT, testId: 'segment-tool' },
 ];
 
-const DISABLED_TOOLS = ['Recta', 'Segmento', 'Plano'] as const;
+const DISABLED_TOOLS = ['Plano'] as const;
 
 const BUTTON_CLASS =
   'min-w-0 flex-1 rounded border border-border bg-paper-bg px-2 py-1.5 text-xs text-ink disabled:cursor-not-allowed disabled:opacity-60 disabled:text-ink-muted sm:flex-none sm:px-3 sm:py-2 sm:text-sm';
