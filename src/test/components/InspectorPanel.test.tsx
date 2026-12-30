@@ -16,6 +16,8 @@ beforeEach(() => {
     snapEnabled: true,
     dragPreview: null,
     errorMessage: null,
+    anchorPointId: null,
+    pendingDelete: null,
   });
 });
 
@@ -170,7 +172,7 @@ describe('InspectorPanel', () => {
     );
   });
 
-  it('shows an alert and keeps state intact when deletion hits HAS_DEPENDENTS', () => {
+  it('opens delete confirmation and keeps state intact when selection has external dependents', () => {
     const document: Document = {
       ...EXAMPLE_DOCUMENT,
       dependencies: [{ entityId: 'point-b', dependsOn: 'point-a' }],
@@ -183,9 +185,11 @@ describe('InspectorPanel', () => {
 
     fireEvent.click(screen.getByTestId('delete-selection'));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'No se puede borrar: la entidad tiene dependientes.',
-    );
+    expect(useDocumentStore.getState().pendingDelete).toEqual({
+      entityIds: ['point-a'],
+      dependentIds: ['point-b'],
+    });
+    expect(screen.queryByTestId('editor-error')).toBeNull();
     expect(useDocumentStore.getState().document).toEqual(before.document);
     expect(useDocumentStore.getState().history).toEqual(before.history);
     expect(useDocumentStore.getState().selectedIds).toEqual(['point-a']);

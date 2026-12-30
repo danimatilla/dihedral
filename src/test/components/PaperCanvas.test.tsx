@@ -71,6 +71,8 @@ beforeEach(() => {
     snapEnabled: true,
     dragPreview: null,
     errorMessage: null,
+    anchorPointId: null,
+    pendingDelete: null,
   });
 });
 
