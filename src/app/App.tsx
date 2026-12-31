@@ -21,6 +21,7 @@ function App() {
   const document = useDocumentStore((state) => state.document);
   const history = useDocumentStore((state) => state.history);
   const snapEnabled = useDocumentStore((state) => state.snapEnabled);
+  const pendingDelete = useDocumentStore((state) => state.pendingDelete);
   const scene = useMemo(() => buildPaperScene(document), [document]);
   const bounds = useMemo(() => getSceneBounds(scene), [scene]);
 
@@ -145,6 +146,48 @@ function App() {
           </Dialog.Portal>
         </Dialog.Root>
       )}
+
+      <Dialog.Root
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            useDocumentStore.getState().cancelDelete();
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/30" />
+          <Dialog.Content
+            data-testid="delete-confirm-dialog"
+            className="fixed left-1/2 top-1/2 z-50 flex w-80 -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded border border-border bg-surface p-4 text-ink shadow-lg"
+          >
+            <Dialog.Title className={TITLE_CLASS}>Confirmar borrado</Dialog.Title>
+            {pendingDelete && (
+              <Dialog.Description className="text-sm text-ink">
+                {`Se borrarán también ${pendingDelete.dependentIds.length} entidades dependientes. Esta acción se puede deshacer.`}
+              </Dialog.Description>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                data-testid="delete-confirm-cancel"
+                onClick={() => useDocumentStore.getState().cancelDelete()}
+                className={BUTTON_CLASS}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="delete-confirm-accept"
+                onClick={() => useDocumentStore.getState().confirmDelete()}
+                className={BUTTON_CLASS}
+              >
+                Borrar
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

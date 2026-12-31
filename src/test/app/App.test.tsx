@@ -245,4 +245,124 @@ describe('App', () => {
     expect(screen.queryByText('Sin selección')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Vista 3D' })).toBeInTheDocument();
   });
+
+  it('shows delete confirmation dialog on dependent delete and supports cancel/escape/confirm+undo', () => {
+    const doc = {
+      ...createEmptyDocument(),
+      points: [
+        { id: 'p1', x: 1, y: 2, z: 0 },
+        { id: 'p2', x: 3, y: 4, z: 0 },
+      ],
+      lines: [{ id: 'l1', pointIds: ['p1', 'p2'] as [string, string] }],
+      segments: [{ id: 's1', pointIds: ['p1', 'p2'] as [string, string] }],
+      dependencies: [
+        { entityId: 'l1', dependsOn: 'p1' },
+        { entityId: 'l1', dependsOn: 'p2' },
+        { entityId: 's1', dependsOn: 'p1' },
+        { entityId: 's1', dependsOn: 'p2' },
+      ],
+    };
+    act(() => {
+      useDocumentStore.setState({
+        document: doc,
+        selectedIds: ['p1'],
+        history: { past: [], future: [], limit: 100 },
+        pendingDelete: null,
+      });
+    });
+    render(<App />);
+
+    expect(screen.queryByTestId('delete-confirm-dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Confirmar borrado' })).toBeNull();
+
+    // open confirmation (1 selected root + 2 dependents)
+    fireEvent.click(screen.getByTestId('delete-selection'));
+    expect(screen.getByTestId('delete-confirm-dialog')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Confirmar borrado' })).toBeInTheDocument();
+    expect(screen.getByText('Confirmar borrado')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Se borrarán también 2 entidades dependientes. Esta acción se puede deshacer.',
+      ),
+    ).toBeInTheDocument();
+
+    // cancel by button
+    const beforeCancel = useDocumentStore.getState();
+    fireEvent.click(screen.getByTestId('delete-confirm-cancel'));
+    expect(screen.queryByTestId('delete-confirm-dialog')).toBeNull();
+    const afterCancel = useDocumentStore.getState();
+    expect(afterCancel.document).toEqual(beforeCancel.document);
+    expect(afterCancel.history).toEqual(beforeCancel.history);
+    expect(afterCancel.selectedIds).toEqual(['p1']);
+    expect(afterCancel.pendingDelete).toBeNull();
+
+    // open and Escape closes without deleting
+    fireEvent.click(screen.getByTestId('delete-selection'));
+    const dialog = screen.getByTestId('delete-confirm-dialog');
+    expect(dialog).toBeInTheDocument();
+    act(() => {
+      fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape', bubbles: true });
+    });
+    expect(screen.queryByTestId('delete-confirm-dialog')).toBeNull();
+    expect(useDocumentStore.getState().document).toEqual(beforeCancel.document);
+    expect(useDocumentStore.getState().history.past).toHaveLength(0);
+    expect(useDocumentStore.getState().selectedIds).toEqual(['p1']);
+
+    // open and confirm deletes in one history step
+    fireEvent.click(screen.getByTestId('delete-selection'));
+    // while open, Delete key should not delete anything
+    const beforeDeleteKey = useDocumentStore.getState().document;
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(useDocumentStore.getState().document).toEqual(beforeDeleteKey);
+    expect(screen.getByTestId('delete-confirm-dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('delete-confirm-accept'));
+    expect(screen.queryByTestId('delete-confirm-dialog')).toBeNull();
+    const afterConfirm = useDocumentStore.getState();
+    expect(afterConfirm.document.points).toHaveLength(1);
+    expect(afterConfirm.document.lines).toHaveLength(0);
+    expect(afterConfirm.document.segments).toHaveLength(0);
+    expect(afterConfirm.selectedIds).toEqual([]);
+    expect(afterConfirm.history.past).toHaveLength(1);
+
+    // undo restores full document
+    fireEvent.click(screen.getByTestId('undo-button'));
+    expect(useDocumentStore.getState().document).toEqual(beforeCancel.document);
+
+    // redo then undo via keyboard
+    fireEvent.click(screen.getByTestId('redo-button'));
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(useDocumentStore.getState().document).toEqual(beforeCancel.document);
+  });
+
+  it('shows exact singular dependent count in delete confirmation dialog', () => {
+    const doc = {
+      ...createEmptyDocument(),
+      points: [
+        { id: 'p1', x: 1, y: 2, z: 0 },
+        { id: 'p2', x: 3, y: 4, z: 0 },
+      ],
+      lines: [{ id: 'l1', pointIds: ['p1', 'p2'] as [string, string] }],
+      dependencies: [
+        { entityId: 'l1', dependsOn: 'p1' },
+        { entityId: 'l1', dependsOn: 'p2' },
+      ],
+    };
+    act(() => {
+      useDocumentStore.setState({
+        document: doc,
+        selectedIds: ['p1'],
+        history: { past: [], future: [], limit: 100 },
+        pendingDelete: null,
+      });
+    });
+    render(<App />);
+
+    fireEvent.click(screen.getByTestId('delete-selection'));
+    expect(
+      screen.getByText(
+        'Se borrarán también 1 entidades dependientes. Esta acción se puede deshacer.',
+      ),
+    ).toBeInTheDocument();
+  });
 });
