@@ -270,7 +270,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
   const [stackSelector, setStackSelector] = useState<StackSelectorState | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
-  const [hoveredPointId] = useState<EntityId | null>(null);
+  const [hoveredPointId, setHoveredPointId] = useState<EntityId | null>(null);
   const bounds = useMemo(() => getSceneBounds(scene), [scene]);
   const visualScene = useMemo(
     () => (dragPreview ? buildPaperScene(applyDragPreview(document, dragPreview)) : scene),
@@ -348,6 +348,12 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
     setSnapGuides([]);
   }, []);
 
+  const [prevActiveTool, setPrevActiveTool] = useState(activeTool);
+  if (prevActiveTool !== activeTool) {
+    setPrevActiveTool(activeTool);
+    setHoveredPointId(null);
+  }
+
   useEffect(() => {
     const element = containerRef.current;
     if (!element) {
@@ -416,6 +422,10 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         return;
       }
 
+      if (useDocumentStore.getState().pendingDelete !== null) {
+        return;
+      }
+
       if (isInteractiveTarget(event.target)) {
         return;
       }
@@ -457,9 +467,12 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
           cancelPrimaryGesture();
         } else if (stackSelector) {
           setStackSelector(null);
+        } else if (useDocumentStore.getState().anchorPointId !== null) {
+          useDocumentStore.getState().clearAnchorPoint();
         } else {
           useDocumentStore.getState().setTool(EDITOR_TOOLS.SELECT);
         }
+        setHoveredPointId(null);
         return;
       }
 
@@ -556,6 +569,9 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         useDocumentStore.getState().activeTool === EDITOR_TOOLS.SELECT && pointHits.length === 0
           ? (hitTestStrokes(canvasPoint, viewport, visualScene, visiblePaperRect)[0] ?? null)
           : null;
+      if (isCreationTool(useDocumentStore.getState().activeTool)) {
+        setStackSelector(null);
+      }
       capturePointer(element, event.pointerId);
       primaryRef.current = {
         pointerId: event.pointerId,
@@ -606,6 +622,20 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         return;
       }
 
+      const currentCanvas = getCanvasPoint(element, event.clientX, event.clientY);
+      const tool = useDocumentStore.getState().activeTool;
+      if (tool === EDITOR_TOOLS.LINE || tool === EDITOR_TOOLS.SEGMENT) {
+        const next =
+          hitTestProjections(
+            currentCanvas,
+            useEditorStore.getState().viewport,
+            visualScene.projections,
+          )[0]?.pointId ?? null;
+        setHoveredPointId((prev) => (prev === next ? prev : next));
+      } else {
+        setHoveredPointId((prev) => (prev === null ? prev : null));
+      }
+
       const gesture = primaryRef.current;
       if (gesture?.pointerId !== event.pointerId) {
         return;
@@ -613,7 +643,6 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       gesture.lastClientX = event.clientX;
       gesture.lastClientY = event.clientY;
 
-      const currentCanvas = getCanvasPoint(element, event.clientX, event.clientY);
       if (gesture.marqueeActive) {
         setMarqueeRect({ start: gesture.startCanvas, end: currentCanvas });
         return;
@@ -627,7 +656,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         if (moved <= DRAG_THRESHOLD_PX) {
           return;
         }
-        if (gesture.hitCandidates.length === 0) {
+        if (gesture.hitCandidates.length === 0 && !gesture.strokeHit) {
           if (useDocumentStore.getState().activeTool === EDITOR_TOOLS.SELECT) {
             gesture.marqueeActive = true;
             setMarqueeRect({ start: gesture.startCanvas, end: currentCanvas });
@@ -655,7 +684,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         altPressedRef.current || event.altKey,
       );
     },
-    [updateDragPreview],
+    [updateDragPreview, visualScene],
   );
 
   const handlePointerEnd = useCallback(
@@ -707,18 +736,51 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       }
 
       if (event.type !== 'pointerup' || !element || !currentCanvas) {
+        setHoveredPointId(null);
         return;
       }
       const moved = Math.hypot(
         event.clientX - gesture.startClientX,
         event.clientY - gesture.startClientY,
       );
-      if (moved > DRAG_THRESHOLD_PX) {
-        return;
-      }
 
       const editor = useDocumentStore.getState();
       const toggle = event.shiftKey || event.ctrlKey || event.metaKey;
+      if (moved > DRAG_THRESHOLD_PX) {
+        const isStrokeClick =
+          editor.activeTool === EDITOR_TOOLS.SELECT &&
+          gesture.hitCandidates.length === 0 &&
+          gesture.strokeHit;
+        if (!isStrokeClick) {
+          return;
+        }
+      }
+      if (isCreationTool(editor.activeTool)) {
+        const hits = hitTestProjections(
+          currentCanvas,
+          useEditorStore.getState().viewport,
+          visualScene.projections,
+        );
+        const first = hits[0];
+        if (first) {
+          editor.handleCreationPointClick(first.pointId);
+        }
+        return;
+      }
+
+      if (
+        editor.activeTool === EDITOR_TOOLS.SELECT &&
+        gesture.hitCandidates.length === 0 &&
+        gesture.strokeHit
+      ) {
+        if (toggle) {
+          editor.toggleSelection(gesture.strokeHit.entityId);
+        } else {
+          editor.setSelection([gesture.strokeHit.entityId]);
+        }
+        return;
+      }
+
       if (gesture.hitCandidates.length > 0) {
         const resolution = resolveStackedHit(gesture.hitCandidates, editor.selectedIds);
         if (resolution.kind === 'select') {
@@ -749,7 +811,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       });
       editor.createPoint(point);
     },
-    [scene, updateDragPreview],
+    [scene, updateDragPreview, visualScene],
   );
 
   const grid = getVisibleGridLines(viewport, canvasSize);
@@ -796,6 +858,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
+      onPointerLeave={() => setHoveredPointId(null)}
       onAuxClick={(event) => {
         if (event.button === 1) {
           event.preventDefault();

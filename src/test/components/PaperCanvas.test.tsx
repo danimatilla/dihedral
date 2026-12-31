@@ -1432,4 +1432,423 @@ describe('PaperCanvas', () => {
       }
     }
   });
+
+  describe('interaction (step 7)', () => {
+    function renderDoc(doc: Document) {
+      useDocumentStore.setState({
+        document: doc,
+        selectedIds: [],
+        activeTool: EDITOR_TOOLS.SELECT,
+        anchorPointId: null,
+        pendingDelete: null,
+        dragPreview: null,
+      });
+      useEditorStore.setState({
+        hasInitialFit: true,
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+      });
+      return render(<PaperCanvas scene={buildPaperScene(doc)} />);
+    }
+
+    it('prioritizes a point hit over a stroke hit in SELECT', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 2, y: 3, z: 2 },
+          { id: 'p2', x: 6, y: 3, z: 2 },
+        ],
+        lines: [{ id: 'l1', pointIds: ['p1', 'p2'] }],
+      };
+      renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+      clickCanvas(canvas, paperScreen(2, 3));
+      expect(useDocumentStore.getState().selectedIds).toEqual(['p1']);
+      expect(screen.queryByTestId('marquee')).toBeNull();
+    });
+
+    it('selects a line stroke on click without marquee or drag, even if moved > 5px before release', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 0, y: 2, z: 1 },
+          { id: 'p2', x: 4, y: 2, z: 1 },
+        ],
+        lines: [{ id: 'l1', pointIds: ['p1', 'p2'] }],
+      };
+      renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+      const pos = paperScreen(2, 2);
+      pointerDown(canvas, pos);
+      pointerMove(canvas, { x: pos.x + 8, y: pos.y }); // > 5px
+      expect(useDocumentStore.getState().dragPreview).toBeNull();
+      expect(screen.queryByTestId('marquee')).toBeNull();
+      pointerUp(canvas, { x: pos.x + 8, y: pos.y });
+      expect(useDocumentStore.getState().selectedIds).toEqual(['l1']);
+      expect(useDocumentStore.getState().dragPreview).toBeNull();
+    });
+
+    it('selects a segment stroke on click', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 0, y: 2, z: 0 },
+          { id: 'p2', x: 4, y: 2, z: 0 },
+        ],
+        segments: [{ id: 's1', pointIds: ['p1', 'p2'] }],
+      };
+      renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+      clickCanvas(canvas, paperScreen(2, 2));
+      expect(useDocumentStore.getState().selectedIds).toEqual(['s1']);
+    });
+
+    it('toggles stroke selection with Shift/Ctrl/Meta and keeps document order for mixed selection', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 0, y: 2, z: 1 },
+          { id: 'p2', x: 4, y: 2, z: 1 },
+          { id: 'p3', x: 6, y: 5, z: 0 },
+        ],
+        lines: [{ id: 'l1', pointIds: ['p1', 'p2'] }],
+      };
+      renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+
+      clickCanvas(canvas, paperScreen(6, 5));
+      expect(useDocumentStore.getState().selectedIds).toEqual(['p3']);
+
+      clickCanvas(canvas, paperScreen(2, 2), { shiftKey: true });
+      expect(useDocumentStore.getState().selectedIds).toEqual(['p3', 'l1']);
+
+      clickCanvas(canvas, paperScreen(2, 2), { ctrlKey: true });
+      expect(useDocumentStore.getState().selectedIds).toEqual(['p3']);
+
+      clickCanvas(canvas, paperScreen(2, 2), { metaKey: true });
+      expect(useDocumentStore.getState().selectedIds).toEqual(['p3', 'l1']);
+    });
+
+    it('clears selection on empty paper click in SELECT', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [{ id: 'p1', x: 2, y: 2, z: 0 }],
+      };
+      renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+      useDocumentStore.getState().setSelection(['p1']);
+      clickCanvas(canvas, paperScreen(8, 8));
+      expect(useDocumentStore.getState().selectedIds).toEqual([]);
+    });
+
+    it('dragging from a stroke does not start marquee; dragging from empty paper does and selects only points', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 0, y: 2, z: 0 },
+          { id: 'p2', x: 4, y: 2, z: 0 },
+          { id: 'p3', x: 2, y: 5, z: 0 },
+        ],
+        lines: [{ id: 'l1', pointIds: ['p1', 'p2'] }],
+      };
+      renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+
+      const onStroke = paperScreen(2, 2);
+      pointerDown(canvas, onStroke);
+      pointerMove(canvas, { x: onStroke.x + 20, y: onStroke.y + 20 });
+      expect(screen.queryByTestId('marquee')).toBeNull();
+      pointerUp(canvas, { x: onStroke.x + 20, y: onStroke.y + 20 });
+      expect(useDocumentStore.getState().selectedIds).toEqual(['l1']);
+
+      useDocumentStore.getState().setSelection([]);
+      const start = paperScreen(1.5, 1.5);
+      const end = paperScreen(4.5, 5.5);
+      pointerDown(canvas, start);
+      pointerMove(canvas, end);
+      expect(screen.getByTestId('marquee')).toBeInTheDocument();
+      pointerUp(canvas, end);
+      const selected = useDocumentStore.getState().selectedIds;
+      expect(selected).toContain('p2');
+      expect(selected).toContain('p3');
+      expect(selected).not.toContain('l1');
+      expect(selected).not.toContain('p1');
+    });
+
+    it('in POINT tool a click on a line-stroke creates a new point and does not select the line', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 0, y: 2, z: 0 },
+          { id: 'p2', x: 4, y: 2, z: 0 },
+        ],
+        lines: [{ id: 'l1', pointIds: ['p1', 'p2'] }],
+      };
+      renderDoc(doc);
+      useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+      const canvas = screen.getByTestId('paper-canvas');
+      const before = useDocumentStore.getState().document.points.length;
+      clickCanvas(canvas, paperScreen(2, 2));
+      const state = useDocumentStore.getState();
+      expect(state.document.points).toHaveLength(before + 1);
+      expect(state.selectedIds).not.toContain('l1');
+      expect(state.selectedIds).toHaveLength(1);
+      expect(state.document.lines).toHaveLength(1);
+    });
+
+    it('shows creation preview with two strokes on hover over a different point and clears on leave/tool change', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 1, y: 2, z: 3 },
+          { id: 'p2', x: 4, y: 5, z: 1 },
+        ],
+      };
+      const { container } = renderDoc(doc);
+      useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      const canvas = screen.getByTestId('paper-canvas');
+
+      clickCanvas(canvas, paperScreen(1, 2));
+      expect(useDocumentStore.getState().anchorPointId).toBe('p1');
+
+      pointerMove(canvas, paperScreen(4, 5));
+      const previewStrokes = container.querySelectorAll('[data-testid="creation-preview-stroke"]');
+      expect(previewStrokes).toHaveLength(2);
+      const kinds = Array.from(previewStrokes)
+        .map((el) => el.getAttribute('data-kind'))
+        .sort();
+      expect(kinds).toEqual(['horizontal', 'vertical']);
+      for (const stroke of Array.from(previewStrokes)) {
+        expect(stroke).toHaveAttribute('stroke-dasharray', '4 4');
+        expect(stroke).toHaveAttribute('stroke-width', '1.5');
+        const strokeColor = stroke.getAttribute('stroke');
+        expect(
+          strokeColor === 'var(--color-projection-horizontal)' ||
+            strokeColor === 'var(--color-projection-vertical)',
+        ).toBe(true);
+      }
+
+      fireEvent.pointerLeave(canvas);
+      expect(container.querySelectorAll('[data-testid="creation-preview-stroke"]')).toHaveLength(0);
+      expect(useDocumentStore.getState().anchorPointId).toBe('p1');
+
+      pointerMove(canvas, paperScreen(4, 5));
+      expect(container.querySelectorAll('[data-testid="creation-preview-stroke"]')).toHaveLength(2);
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.SELECT);
+      });
+      expect(container.querySelectorAll('[data-testid="creation-preview-stroke"]')).toHaveLength(0);
+    });
+
+    it('creates a line/segment on two clicks, keeps tool active, and selects the new entity', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 1, y: 2, z: 3 },
+          { id: 'p2', x: 4, y: 5, z: 1 },
+        ],
+      };
+      renderDoc(doc);
+      useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      const canvas = screen.getByTestId('paper-canvas');
+
+      clickCanvas(canvas, paperScreen(1, 2));
+      expect(useDocumentStore.getState().anchorPointId).toBe('p1');
+      clickCanvas(canvas, paperScreen(4, 5));
+      const afterLine = useDocumentStore.getState();
+      expect(afterLine.document.lines).toHaveLength(1);
+      expect(afterLine.document.lines[0]?.pointIds).toEqual(['p1', 'p2']);
+      expect(afterLine.activeTool).toBe(EDITOR_TOOLS.LINE);
+      expect(afterLine.anchorPointId).toBeNull();
+      expect(afterLine.selectedIds).toEqual([afterLine.document.lines[0]?.id]);
+
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.SEGMENT);
+      });
+      clickCanvas(canvas, paperScreen(1, -3));
+      clickCanvas(canvas, paperScreen(4, -1));
+      const afterSeg = useDocumentStore.getState();
+      expect(afterSeg.document.segments).toHaveLength(1);
+      expect(afterSeg.document.segments[0]?.pointIds).toEqual(['p1', 'p2']);
+      expect(afterSeg.activeTool).toBe(EDITOR_TOOLS.SEGMENT);
+      expect(afterSeg.selectedIds).toEqual([afterSeg.document.segments[0]?.id]);
+    });
+
+    it('clicking the same anchor point does not create anything and keeps anchor', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [{ id: 'p1', x: 1, y: 2, z: 0 }],
+      };
+      renderDoc(doc);
+      useDocumentStore.getState().setTool(EDITOR_TOOLS.SEGMENT);
+      const canvas = screen.getByTestId('paper-canvas');
+      clickCanvas(canvas, paperScreen(1, 2));
+      expect(useDocumentStore.getState().anchorPointId).toBe('p1');
+      clickCanvas(canvas, paperScreen(1, 2));
+      const state = useDocumentStore.getState();
+      expect(state.document.segments).toHaveLength(0);
+      expect(state.anchorPointId).toBe('p1');
+      expect(state.history.past).toHaveLength(0);
+    });
+
+    it('clicking empty paper with a pending anchor does not change document/history/selection/anchor and does not open stack selector', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [{ id: 'p1', x: 1, y: 2, z: 0 }],
+      };
+      renderDoc(doc);
+      useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      const canvas = screen.getByTestId('paper-canvas');
+      clickCanvas(canvas, paperScreen(1, 2));
+      const before = useDocumentStore.getState();
+      const snapshot = {
+        doc: before.document,
+        historyLen: before.history.past.length,
+        selected: before.selectedIds,
+        anchor: before.anchorPointId,
+      };
+      clickCanvas(canvas, paperScreen(8, 8));
+      const after = useDocumentStore.getState();
+      expect(after.document).toBe(snapshot.doc);
+      expect(after.history.past).toHaveLength(snapshot.historyLen);
+      expect(after.selectedIds).toEqual(snapshot.selected);
+      expect(after.anchorPointId).toBe(snapshot.anchor);
+      expect(screen.queryByTestId('stack-selector')).toBeNull();
+    });
+
+    it('clicking a stacked pair in LINE tool uses hits[0] without opening stack selector', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 2, y: 3, z: 0 },
+          { id: 'p2', x: 2, y: 0, z: -3 },
+          { id: 'p3', x: 6, y: 1, z: 0 },
+        ],
+      };
+      renderDoc(doc);
+      useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      const canvas = screen.getByTestId('paper-canvas');
+      clickCanvas(canvas, paperScreen(2, 3));
+      const state = useDocumentStore.getState();
+      expect(state.anchorPointId === 'p1' || state.anchorPointId === 'p2').toBe(true);
+      expect(screen.queryByTestId('stack-selector')).toBeNull();
+    });
+
+    it('stack-badges remain visible in SELECT/POINT and do not block creation clicks', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 2, y: 3, z: 0 },
+          { id: 'p2', x: 2, y: 3, z: 2 }, // same H projection as p1 -> stack badge
+          { id: 'p3', x: 6, y: 1, z: 0 },
+        ],
+      };
+      const { container } = renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+
+      expect(container.querySelectorAll('[data-testid="stack-badge"]').length).toBeGreaterThan(0);
+
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.POINT);
+      });
+      expect(container.querySelectorAll('[data-testid="stack-badge"]').length).toBeGreaterThan(0);
+
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      });
+      expect(container.querySelectorAll('[data-testid="stack-badge"]').length).toBe(0);
+      clickCanvas(canvas, paperScreen(2, 3));
+      expect(screen.queryByTestId('stack-selector')).toBeNull();
+      expect(useDocumentStore.getState().anchorPointId).not.toBeNull();
+    });
+
+    it('Escape chain: cancels drag, then closes stack selector, then clears anchor keeping tool, then returns to SELECT', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 2, y: 2, z: 0 },
+          { id: 'p2', x: 5, y: 2, z: 0 },
+          { id: 'p3', x: 2, y: 2, z: 2 }, // same H projection as p1 -> stack badge
+        ],
+      };
+      const { container } = renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+
+      // 1) drag cancel (drag p2, which is not stacked)
+      pointerDown(canvas, paperScreen(5, 2));
+      pointerMove(canvas, paperScreen(6, 2));
+      expect(useDocumentStore.getState().dragPreview).not.toBeNull();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(useDocumentStore.getState().dragPreview).toBeNull();
+      expect(useDocumentStore.getState().document.points.find((p) => p.id === 'p2')?.x).toBe(5);
+      expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.SELECT);
+
+      // 2) close stack selector (open via badge click)
+      const badge = container.querySelector('[data-testid="stack-badge"]') as HTMLElement;
+      expect(badge).not.toBeNull();
+      fireEvent.click(badge);
+      expect(screen.getByTestId('stack-selector')).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('stack-selector')).toBeNull();
+      expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.SELECT);
+
+      // 3) clear anchor keeping tool
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      });
+      clickCanvas(canvas, paperScreen(5, 2));
+      expect(useDocumentStore.getState().anchorPointId).toBe('p2');
+      expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.LINE);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(useDocumentStore.getState().anchorPointId).toBeNull();
+      expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.LINE);
+
+      // 4) then return to SELECT
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.SELECT);
+    });
+
+    it('with pendingDelete set, Delete/Ctrl+Z/Escape on window do not delete, undo, or clear anchor from canvas', () => {
+      const doc: Document = {
+        ...createEmptyDocument(),
+        points: [
+          { id: 'p1', x: 1, y: 2, z: 0 },
+          { id: 'p2', x: 4, y: 5, z: 0 },
+        ],
+        lines: [{ id: 'l1', pointIds: ['p1', 'p2'] }],
+      };
+      renderDoc(doc);
+      const canvas = screen.getByTestId('paper-canvas');
+
+      clickCanvas(canvas, paperScreen(1, 2));
+      expect(useDocumentStore.getState().selectedIds).toEqual(['p1']);
+      act(() => {
+        useDocumentStore.getState().setTool(EDITOR_TOOLS.LINE);
+      });
+      clickCanvas(canvas, paperScreen(4, 5));
+      expect(useDocumentStore.getState().anchorPointId).toBe('p2');
+
+      act(() => {
+        useDocumentStore.setState({
+          pendingDelete: { entityIds: ['p1'], dependentIds: ['l1'] },
+          selectedIds: ['p1'],
+          activeTool: EDITOR_TOOLS.LINE,
+          anchorPointId: 'p2',
+        });
+      });
+      const before = useDocumentStore.getState();
+      const beforeDoc = before.document;
+      const beforeHistory = before.history;
+
+      fireEvent.keyDown(window, { key: 'Delete' });
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+      fireEvent.keyDown(window, { key: 'Escape' });
+
+      const after = useDocumentStore.getState();
+      expect(after.document).toBe(beforeDoc);
+      expect(after.history).toBe(beforeHistory);
+      expect(after.pendingDelete).toEqual({ entityIds: ['p1'], dependentIds: ['l1'] });
+      expect(after.anchorPointId).toBe('p2');
+      expect(after.activeTool).toBe(EDITOR_TOOLS.LINE);
+    });
+  });
 });
