@@ -4,7 +4,7 @@ Editor de dibujo diédrico para web y escritorio (Windows, macOS y Linux).
 
 Dihedral es una aplicación para construir y explorar representaciones en Sistema Diédrico Ortogonal. El lienzo 2D muestra las proyecciones sobre el plano vertical y el horizontal; una vista 3D sincronizada muestra la posición real de los elementos y anima el plegado del plano horizontal para explicar cómo se forma el dibujo sobre el papel.
 
-> **Estado:** Hito 1 completado (F0-F5) y Hito 2 en curso (F6 y F7 implementadas). Siguiente: F8 - planos y relaciones (dominio).
+> **Estado:** Hito 1 completado (F0-F5) y Hito 2 en curso (F6-F8 implementadas). Siguiente: F9 - herramientas de planos y comprobaciones.
 
 ## Objetivos
 

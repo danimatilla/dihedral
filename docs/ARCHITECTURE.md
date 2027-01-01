@@ -11,7 +11,7 @@ Dihedral es una aplicación local-first con una base de código compartida para 
 - **Validación:** Zod.
 - **Escritorio:** Tauri 2.
 
-La lógica geométrica vive en `src/domain/` y no depende de la UI.
+La lógica geométrica vive en `src/domain/` y no depende de la UI: `point.ts`, `line.ts`, `segment.ts` y `plane.ts` implementan la geometría pura con tolerancia explícita (`DEFAULT_EPSILON`), y el resto del dominio (documento, esquema, comandos y dependencias) se construye sobre ella.
 
 ## Plataformas
 
@@ -75,13 +75,14 @@ Mover una proyección actualiza la coordenada correspondiente del modelo 3D y vu
 
 ### Plano
 
-- Definiciones admitidas:
+- Modelo en `src/domain/plane.ts`: `Plane3 = { point, normal }` con la normal sin normalizar; la ecuación unitaria `u · p = delta` deriva trazas, clasificación y relaciones.
+- Definiciones admitidas con validación en los constructores (devuelven `null` ante entradas no finitas o definiciones degeneradas):
   - tres puntos no alineados;
   - punto y recta;
   - dos rectas que se cortan o son paralelas;
   - trazas directas.
-- Datos derivados: trazas `P` y `P'`, clasificación, relación con LT.
-- Casos especiales: proyectante horizontal/vertical, paralelo a PH/PV, de perfil, paralelo a LT, que contiene a LT.
+- Datos derivados: trazas `P` (`line | none | contained` en `(x, y)`) y `P'` (en `(x, -z)`), clasificación (`kind` exclusivo más banderas de PH, PV y LT), pertenencia punto-plano y recta-plano, y paralelismo recta-plano y plano-plano.
+- Casos especiales: proyectante perpendicular a PH/PV, paralelo a PH/PV, de perfil, paralelo a LT, que contiene a LT.
 
 ### Segmento
 
