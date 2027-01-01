@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_EPSILON, type Point3 } from '../../domain/point';
 import type { Line3 } from '../../domain/line';
 import {
+  PLANE_TRACE_KINDS,
   createPlane,
   createPlaneFromPointAndLine,
   createPlaneFromThreePoints,
+  createPlaneFromTraces,
   createPlaneFromTwoLines,
+  getPlaneTraces,
+  type Plane3,
+  type PlaneTrace,
 } from '../../domain/plane';
 
 function crossMagnitude(a: Point3, b: Point3): number {
@@ -14,6 +19,47 @@ function crossMagnitude(a: Point3, b: Point3): number {
 
 function dot(a: Point3, b: Point3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function unit(vector: Point3): Point3 {
+  const length = Math.hypot(vector.x, vector.y, vector.z);
+  return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+}
+
+function samePlaneEquation(first: Plane3, second: Plane3): boolean {
+  const firstUnit = unit(first.normal);
+  const secondUnit = unit(second.normal);
+  if (crossMagnitude(firstUnit, secondUnit) > DEFAULT_EPSILON) {
+    return false;
+  }
+  const sign = dot(firstUnit, secondUnit) >= 0 ? 1 : -1;
+  return (
+    Math.abs(dot(firstUnit, first.point) - sign * dot(secondUnit, second.point)) <= DEFAULT_EPSILON
+  );
+}
+
+function expectPlaneMatches(actual: Plane3 | null, point: Point3, normal: Point3): void {
+  expect(actual).not.toBeNull();
+  const expected = createPlane(point, normal);
+  expect(expected).not.toBeNull();
+  if (!actual || !expected) return;
+
+  expect(samePlaneEquation(actual, expected)).toBe(true);
+}
+
+function lineTrace(x: number, y: number, dx: number, dy: number): PlaneTrace {
+  return { kind: 'line', through: { x, y }, direction: { x: dx, y: dy } };
+}
+
+function expectSameTrace(actual: PlaneTrace, expected: PlaneTrace): void {
+  expect(actual.kind).toBe(expected.kind);
+  if (actual.kind !== 'line' || expected.kind !== 'line') return;
+
+  expect(actual.through.x).toBeCloseTo(expected.through.x, 10);
+  expect(actual.through.y).toBeCloseTo(expected.through.y, 10);
+  expect(
+    actual.direction.x * expected.direction.y - actual.direction.y * expected.direction.x,
+  ).toBeCloseTo(0, 10);
 }
 
 describe('createPlane', () => {
@@ -353,5 +399,245 @@ describe('createPlaneFromTwoLines', () => {
     expect(createPlaneFromTwoLines(invalid, first)).toBeNull();
     expect(createPlaneFromTwoLines(first, skew, 0.1)).toBeNull();
     expect(createPlaneFromTwoLines(first, skew, 0.5)).not.toBeNull();
+  });
+});
+
+describe('PLANE_TRACE_KINDS', () => {
+  it('keeps stable literal values', () => {
+    expect(PLANE_TRACE_KINDS).toEqual({
+      LINE: 'line',
+      NONE: 'none',
+      CONTAINED: 'contained',
+    });
+  });
+});
+
+describe('getPlaneTraces', () => {
+  it('returns horizontal P in (x, y) and vertical P′ in (x, -z) for an oblique plane', () => {
+    const plane = createPlane({ x: 0, y: 6, z: 0 }, { x: 2 / 3, y: 1 / 3, z: 2 / 3 });
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    const traces = getPlaneTraces(plane);
+
+    expect(traces.horizontal.kind).toBe('line');
+    expect(traces.vertical.kind).toBe('line');
+    if (traces.horizontal.kind !== 'line' || traces.vertical.kind !== 'line') return;
+
+    expect(traces.horizontal.through.x).toBeCloseTo(0, 10);
+    expect(traces.horizontal.through.y).toBeCloseTo(6, 10);
+    expect(traces.horizontal.direction.x).toBeCloseTo(-1 / 3, 10);
+    expect(traces.horizontal.direction.y).toBeCloseTo(2 / 3, 10);
+
+    expect(traces.vertical.through.x).toBeCloseTo(3, 10);
+    expect(traces.vertical.through.y).toBeCloseTo(0, 10);
+    expect(traces.vertical.direction.x).toBeCloseTo(2 / 3, 10);
+    expect(traces.vertical.direction.y).toBeCloseTo(2 / 3, 10);
+
+    const normal = plane.normal;
+    expect(
+      normal.x * traces.horizontal.through.x + normal.y * traces.horizontal.through.y,
+    ).toBeCloseTo(
+      normal.x * plane.point.x + normal.y * plane.point.y + normal.z * plane.point.z,
+      10,
+    );
+    expect(
+      normal.x * traces.horizontal.direction.x + normal.y * traces.horizontal.direction.y,
+    ).toBeCloseTo(0, 10);
+    expect(normal.x * traces.vertical.through.x).toBeCloseTo(
+      normal.x * plane.point.x + normal.y * plane.point.y + normal.z * plane.point.z,
+      10,
+    );
+    expect(
+      normal.x * traces.vertical.direction.x - normal.z * traces.vertical.direction.y,
+    ).toBeCloseTo(0, 10);
+
+    const xHorizontal =
+      traces.horizontal.through.x -
+      (traces.horizontal.through.y * traces.horizontal.direction.x) / traces.horizontal.direction.y;
+    const xVertical =
+      traces.vertical.through.x -
+      (traces.vertical.through.y * traces.vertical.direction.x) / traces.vertical.direction.y;
+    expect(xHorizontal).toBeCloseTo(xVertical, 10);
+  });
+
+  it('returns two lines meeting on LT for a profile plane', () => {
+    const plane = createPlane({ x: 3, y: 2, z: -4 }, { x: 1, y: 0, z: 0 });
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    const traces = getPlaneTraces(plane);
+    expectSameTrace(traces.horizontal, lineTrace(3, 0, 0, 1));
+    expectSameTrace(traces.vertical, lineTrace(3, 0, 0, 1));
+  });
+
+  it('distinguishes parallel and contained traces for planes parallel to PH', () => {
+    const parallel = createPlane({ x: 0, y: 0, z: 2 }, { x: 0, y: 0, z: 1 });
+    const horizontalPlane = createPlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    expect(parallel).not.toBeNull();
+    expect(horizontalPlane).not.toBeNull();
+    if (!parallel || !horizontalPlane) return;
+
+    expect(getPlaneTraces(parallel)).toEqual({
+      horizontal: { kind: 'none' },
+      vertical: lineTrace(0, -2, 1, 0),
+    });
+    expect(getPlaneTraces(horizontalPlane)).toEqual({
+      horizontal: { kind: 'contained' },
+      vertical: lineTrace(0, 0, 1, 0),
+    });
+  });
+
+  it('distinguishes parallel and contained traces for planes parallel to PV', () => {
+    const parallel = createPlane({ x: 0, y: 3, z: 0 }, { x: 0, y: 1, z: 0 });
+    const verticalPlane = createPlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+    expect(parallel).not.toBeNull();
+    expect(verticalPlane).not.toBeNull();
+    if (!parallel || !verticalPlane) return;
+
+    const parallelTraces = getPlaneTraces(parallel);
+    expectSameTrace(parallelTraces.horizontal, lineTrace(0, 3, -1, 0));
+    expect(parallelTraces.vertical).toEqual({ kind: 'none' });
+
+    const verticalTraces = getPlaneTraces(verticalPlane);
+    expectSameTrace(verticalTraces.horizontal, lineTrace(0, 0, -1, 0));
+    expect(verticalTraces.vertical).toEqual({ kind: 'contained' });
+  });
+
+  it('returns traces collapsed on LT for planes containing LT and parallel traces otherwise', () => {
+    const containing = createPlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 1 });
+    const parallelToGroundLine = createPlane({ x: 0, y: 2, z: 0 }, { x: 0, y: 1, z: 1 });
+    expect(containing).not.toBeNull();
+    expect(parallelToGroundLine).not.toBeNull();
+    if (!containing || !parallelToGroundLine) return;
+
+    const containingTraces = getPlaneTraces(containing);
+    expectSameTrace(containingTraces.horizontal, lineTrace(0, 0, -1, 0));
+    expectSameTrace(containingTraces.vertical, lineTrace(0, 0, 1, 0));
+
+    const parallelTraces = getPlaneTraces(parallelToGroundLine);
+    expectSameTrace(parallelTraces.horizontal, lineTrace(0, 2, -1, 0));
+    expectSameTrace(parallelTraces.vertical, lineTrace(0, -2, 1, 0));
+  });
+
+  it('is invariant to normal sign and scale', () => {
+    const base = createPlane({ x: 1, y: 2, z: 3 }, { x: 1, y: 2, z: 3 });
+    const scaled = createPlane({ x: 1, y: 2, z: 3 }, { x: 100, y: 200, z: 300 });
+    const negated = createPlane({ x: 1, y: 2, z: 3 }, { x: -1, y: -2, z: -3 });
+    expect(base).not.toBeNull();
+    expect(scaled).not.toBeNull();
+    expect(negated).not.toBeNull();
+    if (!base || !scaled || !negated) return;
+
+    const baseTraces = getPlaneTraces(base);
+    const scaledTraces = getPlaneTraces(scaled);
+    const negatedTraces = getPlaneTraces(negated);
+
+    expectSameTrace(scaledTraces.horizontal, baseTraces.horizontal);
+    expectSameTrace(scaledTraces.vertical, baseTraces.vertical);
+    expectSameTrace(negatedTraces.horizontal, baseTraces.horizontal);
+    expectSameTrace(negatedTraces.vertical, baseTraces.vertical);
+  });
+});
+
+describe('createPlaneFromTraces', () => {
+  it('reconstructs a plane from two line traces meeting on LT', () => {
+    const plane = createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(6, 0, 4, 2));
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    expectPlaneMatches(plane, { x: 6, y: 0, z: 0 }, { x: 2, y: 3, z: 4 });
+  });
+
+  it('reconstructs a plane from two line traces parallel to LT', () => {
+    const plane = createPlaneFromTraces(lineTrace(0, 2, -1, 0), lineTrace(0, -2, 1, 0));
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    expectPlaneMatches(plane, { x: 0, y: 2, z: 0 }, { x: 0, y: 1, z: 1 });
+  });
+
+  it('rejects line traces that do not meet on LT', () => {
+    expect(createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(7, 0, 4, 2))).toBeNull();
+  });
+
+  it('rejects incompatible line traces when only one is parallel to LT', () => {
+    expect(createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(0, -2, 1, 0))).toBeNull();
+    expect(createPlaneFromTraces(lineTrace(0, 2, -1, 0), lineTrace(6, 0, 4, 2))).toBeNull();
+  });
+
+  it('rejects ambiguous LT traces where both are parallel to LT on LT itself', () => {
+    expect(createPlaneFromTraces(lineTrace(0, 0, -1, 0), lineTrace(0, 0, 1, 0))).toBeNull();
+  });
+
+  it('reconstructs a plane parallel to PH from none + line', () => {
+    const plane = createPlaneFromTraces({ kind: 'none' }, lineTrace(0, -2, 1, 0));
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    expectPlaneMatches(plane, { x: 0, y: 0, z: 2 }, { x: 0, y: 0, z: 1 });
+  });
+
+  it('reconstructs a plane parallel to PV from line + none', () => {
+    const plane = createPlaneFromTraces(lineTrace(0, 3, -1, 0), { kind: 'none' });
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    expectPlaneMatches(plane, { x: 0, y: 3, z: 0 }, { x: 0, y: 1, z: 0 });
+  });
+
+  it('rejects none + line and line + none with non-parallel traces', () => {
+    expect(createPlaneFromTraces({ kind: 'none' }, lineTrace(0, -2, 1, 1))).toBeNull();
+    expect(createPlaneFromTraces(lineTrace(0, 3, -1, 1), { kind: 'none' })).toBeNull();
+  });
+
+  it('rejects contained traces and none + none', () => {
+    expect(createPlaneFromTraces({ kind: 'contained' }, lineTrace(0, 0, 1, 0))).toBeNull();
+    expect(createPlaneFromTraces(lineTrace(0, 0, -1, 0), { kind: 'contained' })).toBeNull();
+    expect(createPlaneFromTraces({ kind: 'contained' }, { kind: 'contained' })).toBeNull();
+    expect(createPlaneFromTraces({ kind: 'none' }, { kind: 'none' })).toBeNull();
+  });
+
+  it('rejects non-finite and degenerate line traces', () => {
+    expect(
+      createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(Number.NaN, 0, 4, 2)),
+    ).toBeNull();
+    expect(createPlaneFromTraces(lineTrace(0, 4, 0, 0), lineTrace(6, 0, 4, 2))).toBeNull();
+    expect(createPlaneFromTraces({ kind: 'none' }, lineTrace(0, -2, 0, 0))).toBeNull();
+  });
+
+  it('treats near-parallel directions as parallel to LT and respects epsilon', () => {
+    expect(
+      createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(6 + 1e-10, 0, 4, 2)),
+    ).not.toBeNull();
+    expect(createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(6 + 2e-9, 0, 4, 2))).toBeNull();
+    expect(
+      createPlaneFromTraces(lineTrace(0, 4, -3, 1e-10), lineTrace(0, -4, 1, 1e-10)),
+    ).not.toBeNull();
+    expect(createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(7, 0, 4, 2), 2)).not.toBeNull();
+    expect(createPlaneFromTraces(lineTrace(0, 4, -3, 2), lineTrace(7, 0, 4, 2), 0.5)).toBeNull();
+  });
+
+  it.each([
+    { name: 'oblique', point: { x: 0, y: 6, z: 0 }, normal: { x: 2 / 3, y: 1 / 3, z: 2 / 3 } },
+    { name: 'profile', point: { x: 3, y: 2, z: -4 }, normal: { x: 1, y: 0, z: 0 } },
+    { name: 'parallel to PH', point: { x: 0, y: 0, z: 2 }, normal: { x: 0, y: 0, z: 1 } },
+    { name: 'parallel to PV', point: { x: 0, y: 3, z: 0 }, normal: { x: 0, y: 1, z: 0 } },
+    {
+      name: 'parallel to LT',
+      point: { x: 0, y: 2, z: 0 },
+      normal: { x: 0, y: 1, z: 1 },
+    },
+  ])('round-trips $name via getPlaneTraces -> createPlaneFromTraces', ({ point, normal }) => {
+    const plane = createPlane(point, normal);
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    const traces = getPlaneTraces(plane);
+    const reconstructed = createPlaneFromTraces(traces.horizontal, traces.vertical);
+    expect(reconstructed).not.toBeNull();
+    if (!reconstructed) return;
+
+    expect(samePlaneEquation(plane, reconstructed)).toBe(true);
   });
 });
