@@ -131,8 +131,9 @@ docs/           # roadmap, arquitectura y decisiones
 
 ## graphify (opcional, solo desarrollo)
 
-- Graphify es una herramienta de contexto para agentes, no una dependencia de la aplicación. El grafo se genera en local en `graphify-out/` y está ignorado por git.
+- Graphify es una herramienta de contexto para agentes, no una dependencia de la aplicación. El grafo se genera en local en `graphify-out/` y está ignorado por git. Si `graphify-out/graph.json` no existe, ignorar esta sección.
+- Uso recomendado: solo para preguntas estructurales o transversales (arquitectura, dependencias, quién usa X, impacto de un cambio). Para búsquedas puntuales (dónde está definido algo, leer un archivo concreto) usar grep/Read directamente.
+- Consultas con salida acotada: `graphify explain "<concepto>"`, `graphify path "<A>" "<B>"` o `graphify query "<pregunta>" --budget 1000`. No hace falta cargar la skill `/graphify` para consultar el grafo ni repetir esta regla en subagentes.
+- Mantenimiento: ejecutar `graphify update .` (solo AST, sin llamadas a modelos) cuando el grafo esté desactualizado, por ejemplo al cerrar una tarea o antes de una consulta estructural, no tras cada edición. Para regenerar desde cero: `graphify extract . --code-only` (sin envío de documentación ni claves API).
 - Instalación: `uv tool install graphifyy` y `graphify install --platform opencode --project`. El skill y el plugin de OpenCode están en `.opencode/`; son archivos generados, no editar a mano.
-- Si `graphify-out/graph.json` existe, antes de buscar o leer código para una pregunta sobre el repositorio usar `graphify query "<pregunta>"`, `graphify explain "<concepto>"` o `graphify path "<A>" "<B>"`, e incluir esta regla en cada subagente que explore código. Leer los archivos solo en las líneas indicadas por el grafo. Si el grafo no existe o el CLI no está disponible, continuar con la búsqueda normal.
-- Tras modificar código, ejecutar `graphify update .` (solo AST, sin llamadas a modelos). Para crear el grafo desde cero: `graphify extract . --code-only` (sin envío de documentación ni claves API).
 - No versionar `graphify-out/` ni incluirlo en PRs; es un artefacto local y puede quedar desactualizado.
