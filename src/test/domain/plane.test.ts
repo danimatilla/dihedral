@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_EPSILON, type Point3 } from '../../domain/point';
 import type { Line3 } from '../../domain/line';
 import {
+  PLANE_KINDS,
   PLANE_TRACE_KINDS,
+  classifyPlane,
   createPlane,
   createPlaneFromPointAndLine,
   createPlaneFromThreePoints,
@@ -639,5 +641,189 @@ describe('createPlaneFromTraces', () => {
     if (!reconstructed) return;
 
     expect(samePlaneEquation(plane, reconstructed)).toBe(true);
+  });
+});
+
+describe('PLANE_KINDS', () => {
+  it('keeps stable literal values', () => {
+    expect(PLANE_KINDS).toEqual({
+      OBLIQUE: 'oblique',
+      PARALLEL_TO_HORIZONTAL_PLANE: 'parallel-to-horizontal-plane',
+      PARALLEL_TO_VERTICAL_PLANE: 'parallel-to-vertical-plane',
+      PERPENDICULAR_TO_HORIZONTAL_PLANE: 'perpendicular-to-horizontal-plane',
+      PERPENDICULAR_TO_VERTICAL_PLANE: 'perpendicular-to-vertical-plane',
+      PROFILE: 'profile',
+      PARALLEL_TO_GROUND_LINE: 'parallel-to-ground-line',
+      CONTAINS_GROUND_LINE: 'contains-ground-line',
+    });
+  });
+});
+
+describe('classifyPlane', () => {
+  function classify(point: Point3, normal: Point3) {
+    const plane = createPlane(point, normal);
+    expect(plane).not.toBeNull();
+    if (!plane) throw new Error('Invalid test plane');
+    return classifyPlane(plane);
+  }
+
+  it.each([
+    {
+      name: 'parallel to PH',
+      point: { x: 0, y: 0, z: 2 },
+      normal: { x: 0, y: 0, z: 1 },
+      expected: {
+        kind: PLANE_KINDS.PARALLEL_TO_HORIZONTAL_PLANE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: false,
+      },
+    },
+    {
+      name: 'PH',
+      point: { x: 0, y: 0, z: 0 },
+      normal: { x: 0, y: 0, z: 1 },
+      expected: {
+        kind: PLANE_KINDS.PARALLEL_TO_HORIZONTAL_PLANE,
+        onHorizontalPlane: true,
+        onVerticalPlane: false,
+        containsGroundLine: true,
+      },
+    },
+    {
+      name: 'parallel to PV',
+      point: { x: 0, y: 3, z: 0 },
+      normal: { x: 0, y: 1, z: 0 },
+      expected: {
+        kind: PLANE_KINDS.PARALLEL_TO_VERTICAL_PLANE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: false,
+      },
+    },
+    {
+      name: 'PV',
+      point: { x: 0, y: 0, z: 0 },
+      normal: { x: 0, y: 1, z: 0 },
+      expected: {
+        kind: PLANE_KINDS.PARALLEL_TO_VERTICAL_PLANE,
+        onHorizontalPlane: false,
+        onVerticalPlane: true,
+        containsGroundLine: true,
+      },
+    },
+    {
+      name: 'profile',
+      point: { x: 3, y: 2, z: -4 },
+      normal: { x: 1, y: 0, z: 0 },
+      expected: {
+        kind: PLANE_KINDS.PROFILE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: false,
+      },
+    },
+    {
+      name: 'contains ground line',
+      point: { x: 0, y: 0, z: 0 },
+      normal: { x: 0, y: 1, z: 1 },
+      expected: {
+        kind: PLANE_KINDS.CONTAINS_GROUND_LINE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: true,
+      },
+    },
+    {
+      name: 'parallel to ground line',
+      point: { x: 0, y: 2, z: 0 },
+      normal: { x: 0, y: 1, z: 1 },
+      expected: {
+        kind: PLANE_KINDS.PARALLEL_TO_GROUND_LINE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: false,
+      },
+    },
+    {
+      name: 'perpendicular to PH',
+      point: { x: 1, y: 2, z: 0 },
+      normal: { x: 1, y: 1, z: 0 },
+      expected: {
+        kind: PLANE_KINDS.PERPENDICULAR_TO_HORIZONTAL_PLANE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: false,
+      },
+    },
+    {
+      name: 'perpendicular to PV',
+      point: { x: 1, y: 0, z: 2 },
+      normal: { x: 1, y: 0, z: 1 },
+      expected: {
+        kind: PLANE_KINDS.PERPENDICULAR_TO_VERTICAL_PLANE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: false,
+      },
+    },
+    {
+      name: 'oblique',
+      point: { x: 1, y: 2, z: 3 },
+      normal: { x: 1, y: 2, z: 3 },
+      expected: {
+        kind: PLANE_KINDS.OBLIQUE,
+        onHorizontalPlane: false,
+        onVerticalPlane: false,
+        containsGroundLine: false,
+      },
+    },
+  ])('classifies $name', ({ point, normal, expected }) => {
+    expect(classify(point, normal)).toEqual(expected);
+  });
+
+  it('is invariant to normal sign and scale and to translation along the plane', () => {
+    const base = createPlane({ x: 1, y: 2, z: 3 }, { x: 1, y: 2, z: 3 });
+    const scaled = createPlane({ x: 1, y: 2, z: 3 }, { x: -100, y: -200, z: -300 });
+    const translated = createPlane({ x: 3, y: 1, z: 3 }, { x: 1, y: 2, z: 3 });
+    expect(base).not.toBeNull();
+    expect(scaled).not.toBeNull();
+    expect(translated).not.toBeNull();
+    if (!base || !scaled || !translated) return;
+
+    expect(classifyPlane(scaled)).toEqual(classifyPlane(base));
+    expect(classifyPlane(translated)).toEqual(classifyPlane(base));
+  });
+
+  it('respects epsilon on the signed offset for flags and ground-line priority', () => {
+    const near = createPlane({ x: 0, y: DEFAULT_EPSILON / 2, z: 0 }, { x: 0, y: 1, z: 1 });
+    const far = createPlane({ x: 0, y: DEFAULT_EPSILON * 2, z: 0 }, { x: 0, y: 1, z: 1 });
+    expect(near).not.toBeNull();
+    expect(far).not.toBeNull();
+    if (!near || !far) return;
+
+    expect(classifyPlane(near).containsGroundLine).toBe(true);
+    expect(classifyPlane(near).kind).toBe(PLANE_KINDS.CONTAINS_GROUND_LINE);
+    expect(classifyPlane(far).containsGroundLine).toBe(false);
+    expect(classifyPlane(far).kind).toBe(PLANE_KINDS.PARALLEL_TO_GROUND_LINE);
+  });
+
+  it('uses a custom epsilon for near-zero normal components and signed offset', () => {
+    const plane = createPlane({ x: 0, y: 0, z: 0.05 }, { x: 0, y: 0, z: 1 });
+    expect(plane).not.toBeNull();
+    if (!plane) return;
+
+    expect(classifyPlane(plane, 0.1)).toEqual({
+      kind: PLANE_KINDS.PARALLEL_TO_HORIZONTAL_PLANE,
+      onHorizontalPlane: true,
+      onVerticalPlane: false,
+      containsGroundLine: true,
+    });
+    expect(classifyPlane(plane)).toEqual({
+      kind: PLANE_KINDS.PARALLEL_TO_HORIZONTAL_PLANE,
+      onHorizontalPlane: false,
+      onVerticalPlane: false,
+      containsGroundLine: false,
+    });
   });
 });

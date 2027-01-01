@@ -1,6 +1,19 @@
 import { DEFAULT_EPSILON, type PaperPoint, type Point3 } from './point';
 import type { Line3 } from './line';
 
+export const PLANE_KINDS = {
+  OBLIQUE: 'oblique',
+  PARALLEL_TO_HORIZONTAL_PLANE: 'parallel-to-horizontal-plane',
+  PARALLEL_TO_VERTICAL_PLANE: 'parallel-to-vertical-plane',
+  PERPENDICULAR_TO_HORIZONTAL_PLANE: 'perpendicular-to-horizontal-plane',
+  PERPENDICULAR_TO_VERTICAL_PLANE: 'perpendicular-to-vertical-plane',
+  PROFILE: 'profile',
+  PARALLEL_TO_GROUND_LINE: 'parallel-to-ground-line',
+  CONTAINS_GROUND_LINE: 'contains-ground-line',
+} as const;
+
+export type PlaneKind = (typeof PLANE_KINDS)[keyof typeof PLANE_KINDS];
+
 export const PLANE_TRACE_KINDS = {
   LINE: 'line',
   NONE: 'none',
@@ -22,6 +35,13 @@ export type PlaneTrace =
 export type PlaneTraces = {
   horizontal: PlaneTrace; // P, intersection with PH abatido a (x, y)
   vertical: PlaneTrace; // P′, intersection with PV en (x, -z)
+};
+
+export type PlaneClassification = {
+  kind: PlaneKind;
+  onHorizontalPlane: boolean;
+  onVerticalPlane: boolean;
+  containsGroundLine: boolean;
 };
 
 function isFiniteVector(vector: Point3): boolean {
@@ -287,4 +307,39 @@ export function createPlaneFromTraces(
   }
 
   return createPlane({ x: (xHorizontal + xVertical) / 2, y: 0, z: 0 }, normal, epsilon);
+}
+
+export function classifyPlane(plane: Plane3, epsilon = DEFAULT_EPSILON): PlaneClassification {
+  const u = getUnitNormal(plane);
+  const delta = getSignedOffset(plane);
+  const xZero = Math.abs(u.x) <= epsilon;
+  const yZero = Math.abs(u.y) <= epsilon;
+  const zZero = Math.abs(u.z) <= epsilon;
+  const nearOrigin = Math.abs(delta) <= epsilon;
+
+  let kind: PlaneKind;
+  if (xZero && yZero) {
+    kind = PLANE_KINDS.PARALLEL_TO_HORIZONTAL_PLANE;
+  } else if (xZero && zZero) {
+    kind = PLANE_KINDS.PARALLEL_TO_VERTICAL_PLANE;
+  } else if (!xZero && yZero && zZero) {
+    kind = PLANE_KINDS.PROFILE;
+  } else if (xZero && nearOrigin) {
+    kind = PLANE_KINDS.CONTAINS_GROUND_LINE;
+  } else if (xZero) {
+    kind = PLANE_KINDS.PARALLEL_TO_GROUND_LINE;
+  } else if (zZero) {
+    kind = PLANE_KINDS.PERPENDICULAR_TO_HORIZONTAL_PLANE;
+  } else if (yZero) {
+    kind = PLANE_KINDS.PERPENDICULAR_TO_VERTICAL_PLANE;
+  } else {
+    kind = PLANE_KINDS.OBLIQUE;
+  }
+
+  return {
+    kind,
+    onHorizontalPlane: xZero && yZero && nearOrigin,
+    onVerticalPlane: xZero && zZero && nearOrigin,
+    containsGroundLine: xZero && nearOrigin,
+  };
 }
