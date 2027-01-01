@@ -343,3 +343,29 @@ export function classifyPlane(plane: Plane3, epsilon = DEFAULT_EPSILON): PlaneCl
     containsGroundLine: xZero && nearOrigin,
   };
 }
+
+export function isPointOnPlane(point: Point3, plane: Plane3, epsilon = DEFAULT_EPSILON): boolean {
+  return Math.abs(dot(getUnitNormal(plane), subtract(point, plane.point))) <= epsilon;
+}
+
+export function isLineParallelToPlane(
+  line: Line3,
+  plane: Plane3,
+  epsilon = DEFAULT_EPSILON,
+): boolean {
+  return Math.abs(dot(getUnitNormal(plane), getUnit(line.direction))) <= epsilon;
+}
+
+export function isLineOnPlane(line: Line3, plane: Plane3, epsilon = DEFAULT_EPSILON): boolean {
+  return (
+    isPointOnPlane(line.through, plane, epsilon) && isLineParallelToPlane(line, plane, epsilon)
+  );
+}
+
+export function isPlaneParallelToPlane(
+  first: Plane3,
+  second: Plane3,
+  epsilon = DEFAULT_EPSILON,
+): boolean {
+  return getLength(cross(getUnitNormal(first), getUnitNormal(second))) <= epsilon;
+}

@@ -11,6 +11,10 @@ import {
   createPlaneFromTraces,
   createPlaneFromTwoLines,
   getPlaneTraces,
+  isLineOnPlane,
+  isLineParallelToPlane,
+  isPlaneParallelToPlane,
+  isPointOnPlane,
   type Plane3,
   type PlaneTrace,
 } from '../../domain/plane';
@@ -38,6 +42,12 @@ function samePlaneEquation(first: Plane3, second: Plane3): boolean {
   return (
     Math.abs(dot(firstUnit, first.point) - sign * dot(secondUnit, second.point)) <= DEFAULT_EPSILON
   );
+}
+
+function makePlane(point: Point3, normal: Point3): Plane3 {
+  const plane = createPlane(point, normal);
+  if (!plane) throw new Error('Invalid test plane');
+  return plane;
 }
 
 function expectPlaneMatches(actual: Plane3 | null, point: Point3, normal: Point3): void {
@@ -825,5 +835,156 @@ describe('classifyPlane', () => {
       onVerticalPlane: false,
       containsGroundLine: false,
     });
+  });
+});
+
+describe('isPointOnPlane', () => {
+  it('accepts points on an oblique plane', () => {
+    const plane = makePlane({ x: 1, y: 2, z: 3 }, { x: 1, y: 2, z: 3 });
+
+    expect(isPointOnPlane({ x: 1, y: 2, z: 3 }, plane)).toBe(true);
+    expect(isPointOnPlane({ x: 3, y: 1, z: 3 }, plane)).toBe(true);
+    expect(isPointOnPlane({ x: 2, y: 3, z: 3 }, plane)).toBe(false);
+  });
+
+  it('respects the epsilon boundary', () => {
+    const plane = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+
+    expect(isPointOnPlane({ x: 1, y: 2, z: DEFAULT_EPSILON / 2 }, plane)).toBe(true);
+    expect(isPointOnPlane({ x: 1, y: 2, z: DEFAULT_EPSILON }, plane)).toBe(true);
+    expect(isPointOnPlane({ x: 1, y: 2, z: DEFAULT_EPSILON * 2 }, plane)).toBe(false);
+  });
+
+  it('is independent of normal scale and sign and accepts a custom epsilon', () => {
+    const plane = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1000 });
+    const point = { x: 1, y: 2, z: 0.01 };
+
+    expect(isPointOnPlane(point, plane, 0.02)).toBe(true);
+    expect(isPointOnPlane(point, plane, 0.001)).toBe(false);
+    expect(isPointOnPlane(point, makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }))).toBe(
+      false,
+    );
+  });
+});
+
+describe('isLineParallelToPlane', () => {
+  const plane = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+
+  it('accepts a line whose direction lies in the plane even when through is outside', () => {
+    const line: Line3 = { through: { x: 1, y: 2, z: 5 }, direction: { x: 2, y: -4, z: 0 } };
+
+    expect(isLineParallelToPlane(line, plane)).toBe(true);
+  });
+
+  it('rejects a secant direction', () => {
+    const line: Line3 = { through: { x: 0, y: 0, z: 0 }, direction: { x: 1, y: 1, z: 1 } };
+
+    expect(isLineParallelToPlane(line, plane)).toBe(false);
+  });
+
+  it('respects the epsilon boundary on the unit direction dot product', () => {
+    const within: Line3 = {
+      through: { x: 0, y: 0, z: 0 },
+      direction: { x: Math.sqrt(1 - DEFAULT_EPSILON ** 2), y: 0, z: DEFAULT_EPSILON },
+    };
+    const outside: Line3 = {
+      through: { x: 0, y: 0, z: 0 },
+      direction: { x: Math.sqrt(1 - (DEFAULT_EPSILON * 2) ** 2), y: 0, z: DEFAULT_EPSILON * 2 },
+    };
+
+    expect(isLineParallelToPlane(within, plane)).toBe(true);
+    expect(isLineParallelToPlane(outside, plane)).toBe(false);
+  });
+
+  it('is independent of normal and direction scale and accepts a custom epsilon', () => {
+    const scaledPlane = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -500 });
+    const line: Line3 = {
+      through: { x: 0, y: 0, z: 5 },
+      direction: { x: 100 * Math.sqrt(1 - 0.01 ** 2), y: 0, z: 1 },
+    };
+
+    expect(isLineParallelToPlane(line, scaledPlane, 0.02)).toBe(true);
+    expect(isLineParallelToPlane(line, scaledPlane, 0.001)).toBe(false);
+  });
+});
+
+describe('isLineOnPlane', () => {
+  const plane = makePlane({ x: 0, y: 0, z: 0 }, { x: 1, y: 2, z: 3 });
+
+  it('accepts a line with through on the plane and direction parallel to it', () => {
+    const line: Line3 = { through: { x: 3, y: 0, z: -1 }, direction: { x: 2, y: -1, z: 0 } };
+
+    expect(isPointOnPlane(line.through, plane)).toBe(true);
+    expect(isLineParallelToPlane(line, plane)).toBe(true);
+    expect(isLineOnPlane(line, plane)).toBe(true);
+  });
+
+  it('rejects a parallel line outside the plane', () => {
+    const line: Line3 = { through: { x: 0, y: 0, z: 1 }, direction: { x: 2, y: -1, z: 0 } };
+
+    expect(isLineParallelToPlane(line, plane)).toBe(true);
+    expect(isLineOnPlane(line, plane)).toBe(false);
+  });
+
+  it('rejects a secant line through a point on the plane', () => {
+    const line: Line3 = { through: { x: 3, y: 0, z: -1 }, direction: { x: 1, y: 2, z: 3 } };
+
+    expect(isPointOnPlane(line.through, plane)).toBe(true);
+    expect(isLineOnPlane(line, plane)).toBe(false);
+  });
+
+  it('respects epsilon and normal scale', () => {
+    const horizontalPlane = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    const scaledPlane = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1000 });
+    const onBoundary: Line3 = {
+      through: { x: 0, y: 0, z: DEFAULT_EPSILON },
+      direction: { x: 1, y: 0, z: 0 },
+    };
+    const outside: Line3 = {
+      through: { x: 0, y: 0, z: DEFAULT_EPSILON * 2 },
+      direction: { x: 1, y: 0, z: 0 },
+    };
+
+    expect(isLineOnPlane(onBoundary, horizontalPlane)).toBe(true);
+    expect(isLineOnPlane(onBoundary, scaledPlane)).toBe(true);
+    expect(isLineOnPlane(outside, horizontalPlane)).toBe(false);
+    expect(isLineOnPlane(outside, scaledPlane)).toBe(false);
+  });
+});
+
+describe('isPlaneParallelToPlane', () => {
+  it('accepts parallel distinct planes', () => {
+    const first = makePlane({ x: 0, y: 0, z: 0 }, { x: 1, y: 2, z: 3 });
+    const second = makePlane({ x: 5, y: -1, z: 2 }, { x: 2, y: 4, z: 6 });
+
+    expect(isPlaneParallelToPlane(first, second)).toBe(true);
+  });
+
+  it('accepts coincident planes with identical, negated or scaled normals', () => {
+    const first = makePlane({ x: 1, y: 2, z: 3 }, { x: 1, y: 2, z: 3 });
+    const negated = makePlane({ x: 3, y: 1, z: 3 }, { x: -100, y: -200, z: -300 });
+
+    expect(isPlaneParallelToPlane(first, first)).toBe(true);
+    expect(isPlaneParallelToPlane(first, negated)).toBe(true);
+  });
+
+  it('rejects planes that intersect', () => {
+    const first = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    const second = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+
+    expect(isPlaneParallelToPlane(first, second)).toBe(false);
+  });
+
+  it('respects epsilon and accepts a custom epsilon', () => {
+    const first = makePlane({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    const near = makePlane({ x: 0, y: 0, z: 0 }, { x: DEFAULT_EPSILON, y: 0, z: 1 });
+    const far = makePlane({ x: 0, y: 0, z: 0 }, { x: DEFAULT_EPSILON * 2, y: 0, z: 1 });
+
+    expect(isPlaneParallelToPlane(first, near)).toBe(true);
+    expect(isPlaneParallelToPlane(first, far)).toBe(false);
+
+    const tilted = makePlane({ x: 0, y: 0, z: 0 }, { x: 0.05, y: 0, z: 1 });
+    expect(isPlaneParallelToPlane(first, tilted, 0.1)).toBe(true);
+    expect(isPlaneParallelToPlane(first, tilted, 0.01)).toBe(false);
   });
 });
