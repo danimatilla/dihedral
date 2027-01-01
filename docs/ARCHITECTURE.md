@@ -95,39 +95,37 @@ Mover una proyección actualiza la coordenada correspondiente del modelo 3D y vu
 
 ## Dependencias
 
-Las entidades forman un grafo dirigido acíclico.
+Las entidades forman un grafo dirigido acíclico (DAG). En el documento v3 las dependencias se persisten como aristas planas `{ entityId, dependsOn }` en el array `dependencies`:
 
-- Un punto puede ser base de rectas, planos y segmentos.
-- Una recta puede ser base de planos.
-- Borrar o mover una entidad base recalcula sus dependientes.
+- `dependsOn` está limitado a IDs de puntos existentes: las rectas y los segmentos solo dependen de sus dos puntos base, y una arista cuyo `dependsOn` sea una línea o un segmento se rechaza.
+- `entityId` (el dependiente) puede ser un ID de punto, de línea (`lines`) o de segmento (`segments`) existente.
+- Las herramientas de creación registran las aristas de una recta o segmento recién creado en el mismo `batch` que su `create-line`/`create-segment` (mediante `set-dependencies`), de modo que deshacer elimina entidad y aristas en un solo paso.
 
 Reglas:
 
-- No se permiten ciclos.
-- El borrado debe pedir resolución: borrar dependientes o cancelar.
-- Las actualizaciones se propagan en orden topológico.
+- No se permiten ciclos (`DEPENDENCY_CYCLE`), autodependencias ni aristas duplicadas.
+- Las actualizaciones se propagan en orden topológico mediante un validador `propagate` (`recomputeDependentEntity` en el editor). Como rectas y segmentos se derivan por referencia de sus puntos base, `recomputeDependentEntity` devuelve `null` (ningún comando adicional) para puntos y segmentos, y valida las rectas devolviendo `DEGENERATE_LINE` si degeneran. Así la propagación no añade entradas extra a `history.past` y un único `undo` revierte todo el cambio atómicamente.
+- El borrado (`delete-entity`) admite políticas `reject` (falla con `HAS_DEPENDENTS` si hay dependientes) y `cascade` (borra transitivamente los dependientes en orden seguro).
+- En el store del editor (`src/features/editor/documentStore.ts`), `deleteSelected` calcula la anticadena de raíces efectivas de la selección (omite elementos que ya son dependientes de otro elemento seleccionado). Si no hay dependientes externos a esa anticadena, borra de inmediato en un único `batch` (o comando único si solo hay una raíz); si los hay, abre confirmación modal rellenando `pendingDelete` (`entityIds` y `dependentIds` ordenados) sin tocar documento, historial ni selección. `confirmDelete` ejecuta el borrado en cascada en un único paso de historial y `cancelDelete` cierra dejando todo intacto. Las inversas de borrado reconstruyen las entidades por colección (puntos, luego rectas, luego segmentos) en su `index` original y después restauran las aristas borradas con `set-dependencies`.
 
 ## Comandos e historial
 
-Las ediciones se modelan como comandos puros sobre el documento.
+Las ediciones se modelan como comandos puros sobre el documento (`src/domain/document.ts`). Los tipos de comando vigentes (`COMMAND_TYPES`) son:
 
-Ejemplos:
+- `create-point`, `move-point` (con `collision` opcional `keep-both` por defecto o `merge`)
+- `create-line`, `create-segment` (con `index` opcional; crean solo la entidad por referencia, sin aristas)
+- `set-entity-points` (cambia `pointIds` de una línea o segmento existente; rechaza puntos con `ENTITY_NOT_FOUND`, `NO_OP_COMMAND` si la tupla no cambia y `DEGENERATE_LINE` si la recta degenera)
+- `set-dependencies` (fija el bloque `dependsOn` —solo puntos— de un `entityId` de cualquier colección)
+- `delete-entity` (`onDependents`: `reject` o `cascade`)
+- `batch` (lista plana de comandos primitivos aplicados de forma atómica)
 
-- `CreatePoint`
-- `MoveProjection`
-- `CreateLineFromPoints`
-- `CreatePlaneFromTraces`
-- `DeleteEntities`
-- `SetStyle`
+Cada comando primitivo define validación de entrada, aplicación al estado y cálculo de su inverso para `undo` (la inversa de `batch` es un `batch` con las inversas en orden inverso):
 
-Cada comando debe definir:
-
-- validación de entrada;
-- aplicación al estado;
-- inverso para undo;
-- efectos sobre dependencias.
-
-El historial guarda comandos o snapshots acotados. La estrategia concreta se fijará en la implementación, priorizando corrección.
+- Las inversas por colección de `create-line` y `create-segment` son `delete-entity`, y la de `set-entity-points` es otro `set-entity-points` con la tupla anterior. Ninguna colección ni tupla `pointIds` se comparte por referencia mutable con el documento de entrada.
+- `move-point` (normal y `merge`) rechaza atómicamente con `DEGENERATE_LINE` cualquier destino que haga coincidir a `DEFAULT_EPSILON` los extremos de una recta dependiente, dejando `document` e `history` intactos, mientras permite que un segmento quede con longitud cero. Sin merge su inversa es otro `move-point` a la posición previa (`collision: 'keep-both'`). El merge remapea `source.id` a `target.id` en `pointIds` de líneas y segmentos y su inversa es un `batch` que empieza por `create-point` del punto absorbido en su `index` original, sigue con los `set-entity-points` que restauran la tupla previa de las líneas y luego los segmentos afectados, y continúa con los bloques `set-dependencies` que restauran sus bloques de dependencias originales.
+- Los `batch` del historial son planos (sin `batch` anidados). Las inversas de borrados en cascada emiten primero `create-point`, luego `create-line` y después `create-segment` en el orden de sus arrays originales, y al final los bloques `set-dependencies`, de forma que `undo` en secuencias simples y en lotes de borrados solapados restaura exactamente el documento previo.
+- `executeCommand` acepta un validador de propagación opcional (`propagate`) y exige propagación (`PROPAGATION_REQUIRED`) cuando una entidad base tiene dependientes y no se proporciona validador.
+- El historial (`createHistory`, `undo`, `redo`) guarda comandos inversos acotados (`DEFAULT_HISTORY_LIMIT = 100` por defecto), sin snapshots de estado derivado.
 
 ## Render 2D
 
@@ -148,21 +146,26 @@ La vista 3D solo consume estado derivado del dominio.
 
 ## Documento `.dihedral`
 
-Formato JSON versionado.
+Formato JSON versionado (`SCHEMA_VERSION = 3`). `Document` es `DocumentV3`, con esquema Zod estricto (`.strict()`, sin claves extra) y exactamente estos campos:
 
-Campos previstos:
+- `schemaVersion`: literal `3`.
+- `points`: array de `PointEntity` (`{ id, x, y, z }`), puntos en coordenadas 3D. El orden del array es el orden del documento (y el índice que determina etiquetas de puntos).
+- `lines`: array de `LineEntity` (`{ id, pointIds: [EntityId, EntityId] }`), referencias ordenadas a dos puntos existentes, distintos e no coincidentes a `DEFAULT_EPSILON`. El orden del array determina la etiqueta derivada (`r`, `s`, …, `z`, `aa`, …).
+- `segments`: array de `SegmentEntity` (`{ id, pointIds: [EntityId, EntityId] }`), referencias a dos puntos existentes; se permiten `pointIds` iguales o extremos coincidentes (longitud cero).
+- `dependencies`: array de aristas `{ entityId, dependsOn }` (`DependencyEdge`).
 
-- `version`
-- `metadata` (nombre, fechas, unidades, preferencias)
-- `entities`
-- `layers`
-- `view` (cámara 2D/3D, visibilidad de ayudas)
+No se persisten coordenadas duplicadas de rectas/segmentos, proyecciones 2D, trazas, longitudes ni metadatos de vista: todo ello se deriva del modelo.
+
+Tipos anteriores conservados para migración:
+
+- `DocumentV1` (`schemaVersion: 1`): `{ schemaVersion, points }`.
+- `DocumentV2` (`schemaVersion: 2`): `{ schemaVersion, points, dependencies }`.
 
 Requisitos:
 
-- Validación con Zod al abrir/importar.
-- Migraciones por versión.
-- Tolerancia a campos futuros cuando sea seguro.
+- `parseDocument` acepta JSON o un objeto ya parseado y valida **únicamente v3** con `documentSchema` (Zod estricto más cinco etapas de `superRefine` en orden: IDs únicos de puntos, IDs únicos entre `points`/`lines`/`segments`, referencias `pointIds` existentes en `points`, rectas no degeneradas vía `createLine` con `DEFAULT_EPSILON` —aceptando segmentos coincidentes— e integridad/aciclicidad de `dependencies`). Cualquier fallo devuelve `INVALID_DOCUMENT`; documentos v1 o v2 no se aceptan en `parseDocument`.
+- `serializeDocument` serializa a JSON un `Document` v3; el ida y vuelta `parseDocument(serializeDocument(doc))` preserva entidades, orden y dependencias.
+- `migrateDocument` es la función de apertura compatible con versiones previas: valida v1 o v2 con sus esquemas estrictos propios y los convierte a v3 (`v1` añade `lines: []`, `segments: []` y `dependencies: []`; `v2` conserva `points` y `dependencies` e inicializa `lines` y `segments` a `[]`), delega v3 en `parseDocument` y rechaza versiones no soportadas o JSON inválido con `INVALID_DOCUMENT`.
 
 ## Persistencia y plataforma
 

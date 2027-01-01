@@ -11,17 +11,29 @@ import type { EntityId, PointEntity } from '../domain/document';
 import { toPaper, withHorizontalProjection, withVerticalProjection } from '../domain/point';
 import type { PaperPoint, Point3 } from '../domain/point';
 import { applyDragPreview, EDITOR_TOOLS, useDocumentStore } from '../features/editor/documentStore';
-import type { DragPreview } from '../features/editor/documentStore';
+import type { DragPreview, EditorTool } from '../features/editor/documentStore';
 import { useEditorStore } from '../features/editor/editorStore';
 import {
   DRAG_THRESHOLD_PX,
   getMarqueeSelection,
   hitTestProjections,
+  hitTestStrokes,
 } from '../features/editor/hitTesting';
-import type { HitCandidate } from '../features/editor/hitTesting';
+import type { HitCandidate, StrokeHitCandidate } from '../features/editor/hitTesting';
 import { pointFromPaperClick } from '../features/editor/pointCreation';
-import { buildPaperScene, getSceneBounds, PROJECTION_KINDS } from '../features/editor/paperScene';
-import type { PaperScene, ProjectionKind, SceneProjection } from '../features/editor/paperScene';
+import {
+  buildPaperScene,
+  clipLineProjectionToRect,
+  getSceneBounds,
+  PROJECTION_KINDS,
+} from '../features/editor/paperScene';
+import type {
+  ClippedLineProjection,
+  PaperScene,
+  ProjectionKind,
+  SceneLine,
+  SceneProjection,
+} from '../features/editor/paperScene';
 import { snapPaperPoint } from '../features/editor/snapping';
 import type { SnapGuide } from '../features/editor/snapping';
 import {
@@ -55,6 +67,7 @@ type PrimaryGesture = {
   lastClientY: number;
   viewport: ViewportTransform;
   hitCandidates: HitCandidate[];
+  strokeHit: StrokeHitCandidate | null;
   drag: DragState | null;
   marqueeActive: boolean;
 };
@@ -72,6 +85,7 @@ type StackGroup = {
   pointIds: EntityId[];
 };
 type MarqueeRect = { start: CanvasPoint; end: CanvasPoint };
+type VisibleSceneLine = { item: SceneLine; clip: ClippedLineProjection };
 
 const INTERACTIVE_TARGET_SELECTOR = 'input, textarea, select, button, a, [contenteditable]';
 const WHEEL_DELTA_MODE_LINE = 1;
@@ -191,6 +205,32 @@ function getDragTo(drag: DragState, target: PaperPoint): Point3 {
     : { x: drag.origin.x + dx, y: drag.origin.y, z: drag.origin.z - dy };
 }
 
+function planeColorToken(kind: ProjectionKind): string {
+  return kind === PROJECTION_KINDS.HORIZONTAL
+    ? 'var(--color-projection-horizontal)'
+    : 'var(--color-projection-vertical)';
+}
+
+function isCreationTool(tool: EditorTool): boolean {
+  return tool === EDITOR_TOOLS.LINE || tool === EDITOR_TOOLS.SEGMENT;
+}
+
+function getLineLabelAnchor(
+  clip: ClippedLineProjection,
+  kind: ProjectionKind,
+  viewport: ViewportTransform,
+): CanvasPoint {
+  if ('start' in clip) {
+    const a = worldToScreen(clip.start, viewport);
+    const b = worldToScreen(clip.end, viewport);
+    const t = kind === PROJECTION_KINDS.HORIZONTAL ? 0.35 : 0.65;
+    return { x: a.x + (b.x - a.x) * t - 6, y: a.y + (b.y - a.y) * t - 6 };
+  }
+
+  const screen = worldToScreen(clip.position, viewport);
+  return { x: screen.x + 10, y: screen.y - 10 };
+}
+
 function capturePointer(element: HTMLElement, pointerId: number): void {
   try {
     element.setPointerCapture?.(pointerId);
@@ -222,16 +262,31 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
   const altPressedRef = useRef(false);
   const document = useDocumentStore((state) => state.document);
   const selectedIds = useDocumentStore((state) => state.selectedIds);
+  const activeTool = useDocumentStore((state) => state.activeTool);
+  const anchorPointId = useDocumentStore((state) => state.anchorPointId);
   const dragPreview = useDocumentStore((state) => state.dragPreview);
   const [isPanning, setIsPanning] = useState(false);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [stackSelector, setStackSelector] = useState<StackSelectorState | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+  const [hoveredPointId, setHoveredPointId] = useState<EntityId | null>(null);
   const bounds = useMemo(() => getSceneBounds(scene), [scene]);
   const visualScene = useMemo(
     () => (dragPreview ? buildPaperScene(applyDragPreview(document, dragPreview)) : scene),
     [document, dragPreview, scene],
+  );
+  const visiblePaperRect = useMemo(() => {
+    const topLeft = screenToWorld({ x: 0, y: 0 }, viewport);
+    const bottomRight = screenToWorld({ x: canvasSize.width, y: canvasSize.height }, viewport);
+    return { minX: topLeft.x, maxX: bottomRight.x, minY: topLeft.y, maxY: bottomRight.y };
+  }, [canvasSize, viewport]);
+  const visibleLines = useMemo<VisibleSceneLine[]>(
+    () =>
+      visualScene.lines
+        .map((item) => ({ item, clip: clipLineProjectionToRect(item.geometry, visiblePaperRect) }))
+        .filter((entry): entry is VisibleSceneLine => entry.clip !== null),
+    [visualScene, visiblePaperRect],
   );
   const stackGroups = useMemo(
     () => getStackGroups(visualScene.projections, viewport),
@@ -292,6 +347,12 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
     useDocumentStore.getState().setDragPreview(null);
     setSnapGuides([]);
   }, []);
+
+  const [prevActiveTool, setPrevActiveTool] = useState(activeTool);
+  if (prevActiveTool !== activeTool) {
+    setPrevActiveTool(activeTool);
+    setHoveredPointId(null);
+  }
 
   useEffect(() => {
     const element = containerRef.current;
@@ -361,6 +422,10 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         return;
       }
 
+      if (useDocumentStore.getState().pendingDelete !== null) {
+        return;
+      }
+
       if (isInteractiveTarget(event.target)) {
         return;
       }
@@ -402,9 +467,12 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
           cancelPrimaryGesture();
         } else if (stackSelector) {
           setStackSelector(null);
+        } else if (useDocumentStore.getState().anchorPointId !== null) {
+          useDocumentStore.getState().clearAnchorPoint();
         } else {
           useDocumentStore.getState().setTool(EDITOR_TOOLS.SELECT);
         }
+        setHoveredPointId(null);
         return;
       }
 
@@ -496,7 +564,14 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
 
       const viewport = useEditorStore.getState().viewport;
       const canvasPoint = getCanvasPoint(element, event.clientX, event.clientY);
-      const hitCandidates = hitTestProjections(canvasPoint, viewport, scene.projections);
+      const pointHits = hitTestProjections(canvasPoint, viewport, visualScene.projections);
+      const strokeHit =
+        useDocumentStore.getState().activeTool === EDITOR_TOOLS.SELECT && pointHits.length === 0
+          ? (hitTestStrokes(canvasPoint, viewport, visualScene, visiblePaperRect)[0] ?? null)
+          : null;
+      if (isCreationTool(useDocumentStore.getState().activeTool)) {
+        setStackSelector(null);
+      }
       capturePointer(element, event.pointerId);
       primaryRef.current = {
         pointerId: event.pointerId,
@@ -506,12 +581,13 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         lastClientX: event.clientX,
         lastClientY: event.clientY,
         viewport,
-        hitCandidates,
+        hitCandidates: pointHits,
+        strokeHit,
         drag: null,
         marqueeActive: false,
       };
     },
-    [scene],
+    [visualScene, visiblePaperRect],
   );
 
   const handlePointerMove = useCallback(
@@ -546,6 +622,20 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         return;
       }
 
+      const currentCanvas = getCanvasPoint(element, event.clientX, event.clientY);
+      const tool = useDocumentStore.getState().activeTool;
+      if (tool === EDITOR_TOOLS.LINE || tool === EDITOR_TOOLS.SEGMENT) {
+        const next =
+          hitTestProjections(
+            currentCanvas,
+            useEditorStore.getState().viewport,
+            visualScene.projections,
+          )[0]?.pointId ?? null;
+        setHoveredPointId((prev) => (prev === next ? prev : next));
+      } else {
+        setHoveredPointId((prev) => (prev === null ? prev : null));
+      }
+
       const gesture = primaryRef.current;
       if (gesture?.pointerId !== event.pointerId) {
         return;
@@ -553,7 +643,6 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       gesture.lastClientX = event.clientX;
       gesture.lastClientY = event.clientY;
 
-      const currentCanvas = getCanvasPoint(element, event.clientX, event.clientY);
       if (gesture.marqueeActive) {
         setMarqueeRect({ start: gesture.startCanvas, end: currentCanvas });
         return;
@@ -567,7 +656,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         if (moved <= DRAG_THRESHOLD_PX) {
           return;
         }
-        if (gesture.hitCandidates.length === 0) {
+        if (gesture.hitCandidates.length === 0 && !gesture.strokeHit) {
           if (useDocumentStore.getState().activeTool === EDITOR_TOOLS.SELECT) {
             gesture.marqueeActive = true;
             setMarqueeRect({ start: gesture.startCanvas, end: currentCanvas });
@@ -595,7 +684,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         altPressedRef.current || event.altKey,
       );
     },
-    [updateDragPreview],
+    [updateDragPreview, visualScene],
   );
 
   const handlePointerEnd = useCallback(
@@ -647,18 +736,51 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       }
 
       if (event.type !== 'pointerup' || !element || !currentCanvas) {
+        setHoveredPointId(null);
         return;
       }
       const moved = Math.hypot(
         event.clientX - gesture.startClientX,
         event.clientY - gesture.startClientY,
       );
-      if (moved > DRAG_THRESHOLD_PX) {
-        return;
-      }
 
       const editor = useDocumentStore.getState();
       const toggle = event.shiftKey || event.ctrlKey || event.metaKey;
+      if (moved > DRAG_THRESHOLD_PX) {
+        const isStrokeClick =
+          editor.activeTool === EDITOR_TOOLS.SELECT &&
+          gesture.hitCandidates.length === 0 &&
+          gesture.strokeHit;
+        if (!isStrokeClick) {
+          return;
+        }
+      }
+      if (isCreationTool(editor.activeTool)) {
+        const hits = hitTestProjections(
+          currentCanvas,
+          useEditorStore.getState().viewport,
+          visualScene.projections,
+        );
+        const first = hits[0];
+        if (first) {
+          editor.handleCreationPointClick(first.pointId);
+        }
+        return;
+      }
+
+      if (
+        editor.activeTool === EDITOR_TOOLS.SELECT &&
+        gesture.hitCandidates.length === 0 &&
+        gesture.strokeHit
+      ) {
+        if (toggle) {
+          editor.toggleSelection(gesture.strokeHit.entityId);
+        } else {
+          editor.setSelection([gesture.strokeHit.entityId]);
+        }
+        return;
+      }
+
       if (gesture.hitCandidates.length > 0) {
         const resolution = resolveStackedHit(gesture.hitCandidates, editor.selectedIds);
         if (resolution.kind === 'select') {
@@ -689,7 +811,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       });
       editor.createPoint(point);
     },
-    [scene, updateDragPreview],
+    [scene, updateDragPreview, visualScene],
   );
 
   const grid = getVisibleGridLines(viewport, canvasSize);
@@ -709,6 +831,21 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
     : isSpacePressed
       ? 'cursor-grab'
       : 'cursor-default';
+  const anchorPoint = anchorPointId
+    ? (document.points.find((point) => point.id === anchorPointId) ?? null)
+    : null;
+  const hoveredPoint = hoveredPointId
+    ? (document.points.find((point) => point.id === hoveredPointId) ?? null)
+    : null;
+  const creationPreview =
+    isCreationTool(activeTool) && anchorPoint && hoveredPoint && hoveredPointId !== anchorPointId
+      ? { anchor: toPaper(anchorPoint), hover: toPaper(hoveredPoint) }
+      : null;
+  const creationHover =
+    isCreationTool(activeTool) && hoveredPoint
+      ? { pointId: hoveredPoint.id, paper: toPaper(hoveredPoint) }
+      : null;
+  const showStackBadges = activeTool === EDITOR_TOOLS.SELECT || activeTool === EDITOR_TOOLS.POINT;
 
   return (
     <div
@@ -721,6 +858,7 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
+      onPointerLeave={() => setHoveredPointId(null)}
       onAuxClick={(event) => {
         if (event.button === 1) {
           event.preventDefault();
@@ -863,6 +1001,94 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
           })}
         </g>
 
+        <g data-layer="strokes">
+          {visibleLines.map(({ item, clip }) => {
+            const selected = selectedIds.includes(item.lineId) ? 'true' : undefined;
+            const color = planeColorToken(item.kind);
+
+            if ('position' in clip) {
+              const screen = worldToScreen(clip.position, viewport);
+              return (
+                <circle
+                  key={item.key}
+                  data-testid="line-point-projection"
+                  data-line-id={item.lineId}
+                  data-kind={item.kind}
+                  data-line-projection="point"
+                  data-selected={selected}
+                  cx={screen.x}
+                  cy={screen.y}
+                  r={4}
+                  fill={color}
+                />
+              );
+            }
+
+            const start = worldToScreen(clip.start, viewport);
+            const end = worldToScreen(clip.end, viewport);
+            const isDashedProfile = item.isProfile && item.kind === PROJECTION_KINDS.HORIZONTAL;
+
+            return (
+              <line
+                key={item.key}
+                data-testid="line-stroke"
+                data-line-id={item.lineId}
+                data-kind={item.kind}
+                data-line-projection="line"
+                data-selected={selected}
+                x1={start.x}
+                y1={start.y}
+                x2={end.x}
+                y2={end.y}
+                strokeWidth={1.5}
+                stroke={color}
+                data-profile={item.isProfile ? 'true' : undefined}
+                strokeDasharray={isDashedProfile ? '6 4' : undefined}
+              />
+            );
+          })}
+          {visualScene.segments.map((item) => {
+            const start = worldToScreen(item.start, viewport);
+            const end = worldToScreen(item.end, viewport);
+
+            return (
+              <line
+                key={item.key}
+                data-testid="segment-stroke"
+                data-segment-id={item.segmentId}
+                data-kind={item.kind}
+                data-selected={selectedIds.includes(item.segmentId) ? 'true' : undefined}
+                x1={start.x}
+                y1={start.y}
+                x2={end.x}
+                y2={end.y}
+                strokeWidth={2}
+                strokeLinecap="round"
+                stroke={planeColorToken(item.kind)}
+              />
+            );
+          })}
+          {creationPreview &&
+            [PROJECTION_KINDS.HORIZONTAL, PROJECTION_KINDS.VERTICAL].map((kind) => {
+              const from = worldToScreen(creationPreview.anchor[kind], viewport);
+              const to = worldToScreen(creationPreview.hover[kind], viewport);
+              return (
+                <line
+                  key={`creation-preview:${kind}`}
+                  data-testid="creation-preview-stroke"
+                  data-kind={kind}
+                  x1={from.x}
+                  y1={from.y}
+                  x2={to.x}
+                  y2={to.y}
+                  strokeDasharray="4 4"
+                  strokeWidth={1.5}
+                  stroke={planeColorToken(kind)}
+                />
+              );
+            })}
+        </g>
+
         <g data-layer="projections">
           {visualScene.projections.map((projection) => {
             const screen = worldToScreen(projection.position, viewport);
@@ -893,6 +1119,41 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
           })}
         </g>
 
+        <g data-layer="traces">
+          {visualScene.traces.map((trace) => {
+            const screen = worldToScreen(trace.position, viewport);
+
+            return trace.kind === PROJECTION_KINDS.HORIZONTAL ? (
+              <circle
+                key={trace.key}
+                data-testid="trace-marker"
+                data-trace={trace.kind}
+                data-line-id={trace.lineId}
+                cx={screen.x}
+                cy={screen.y}
+                r={3.5}
+                fill="none"
+                stroke="var(--color-projection-horizontal)"
+                strokeWidth={1.5}
+              />
+            ) : (
+              <rect
+                key={trace.key}
+                data-testid="trace-marker"
+                data-trace={trace.kind}
+                data-line-id={trace.lineId}
+                x={screen.x - 3}
+                y={screen.y - 3}
+                width={6}
+                height={6}
+                fill="none"
+                stroke="var(--color-projection-vertical)"
+                strokeWidth={1.5}
+              />
+            );
+          })}
+        </g>
+
         <g data-layer="labels">
           {visualScene.projections.map((projection) => {
             const screen = worldToScreen(projection.position, viewport);
@@ -914,9 +1175,107 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
               </text>
             );
           })}
+          {visibleLines.map(({ item, clip }) => {
+            const position = getLineLabelAnchor(clip, item.kind, viewport);
+            return (
+              <text
+                key={item.key}
+                data-testid="line-label"
+                data-line-label={item.label}
+                data-line-id={item.lineId}
+                data-kind={item.kind}
+                x={position.x}
+                y={position.y}
+                fill={planeColorToken(item.kind)}
+                fontSize={12}
+              >
+                {item.label}
+              </text>
+            );
+          })}
+          {visualScene.traces.map((trace) => {
+            const screen = worldToScreen(trace.position, viewport);
+            return (
+              <text
+                key={trace.key}
+                data-testid="trace-label"
+                data-trace-label={trace.label}
+                data-trace={trace.kind}
+                data-line-id={trace.lineId}
+                x={screen.x + 8}
+                y={screen.y - 8}
+                fill={planeColorToken(trace.kind)}
+                fontSize={11}
+              >
+                {trace.label}
+              </text>
+            );
+          })}
         </g>
 
         <g data-layer="selection">
+          {visibleLines
+            .filter(({ item }) => selectedIds.includes(item.lineId))
+            .map(({ item, clip }) => {
+              if ('position' in clip) {
+                const screen = worldToScreen(clip.position, viewport);
+                return (
+                  <circle
+                    key={item.key}
+                    data-testid="stroke-selection-halo"
+                    data-line-id={item.lineId}
+                    data-kind={item.kind}
+                    cx={screen.x}
+                    cy={screen.y}
+                    r={8}
+                    fill="none"
+                    stroke="var(--color-selection)"
+                    strokeWidth={1.5}
+                  />
+                );
+              }
+
+              const start = worldToScreen(clip.start, viewport);
+              const end = worldToScreen(clip.end, viewport);
+              return (
+                <line
+                  key={item.key}
+                  data-testid="stroke-selection-halo"
+                  data-line-id={item.lineId}
+                  data-kind={item.kind}
+                  x1={start.x}
+                  y1={start.y}
+                  x2={end.x}
+                  y2={end.y}
+                  stroke="var(--color-selection)"
+                  strokeWidth={6}
+                  strokeOpacity={0.35}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+          {visualScene.segments
+            .filter((item) => selectedIds.includes(item.segmentId))
+            .map((item) => {
+              const start = worldToScreen(item.start, viewport);
+              const end = worldToScreen(item.end, viewport);
+              return (
+                <line
+                  key={item.key}
+                  data-testid="stroke-selection-halo"
+                  data-segment-id={item.segmentId}
+                  data-kind={item.kind}
+                  x1={start.x}
+                  y1={start.y}
+                  x2={end.x}
+                  y2={end.y}
+                  stroke="var(--color-selection)"
+                  strokeWidth={6}
+                  strokeOpacity={0.35}
+                  strokeLinecap="round"
+                />
+              );
+            })}
           {selectedProjections.map((projection) => {
             const screen = worldToScreen(projection.position, viewport);
             return (
@@ -935,6 +1294,27 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
               />
             );
           })}
+          {creationHover && (
+            <>
+              {[PROJECTION_KINDS.HORIZONTAL, PROJECTION_KINDS.VERTICAL].map((kind) => {
+                const screen = worldToScreen(creationHover.paper[kind], viewport);
+                return (
+                  <circle
+                    key={`creation-hover:${kind}`}
+                    data-testid="creation-hover-highlight"
+                    data-point={creationHover.pointId}
+                    data-kind={kind}
+                    cx={screen.x}
+                    cy={screen.y}
+                    r={11}
+                    fill="none"
+                    stroke="var(--color-selection)"
+                    strokeWidth={1.5}
+                  />
+                );
+              })}
+            </>
+          )}
         </g>
 
         <g data-layer="marquee">
@@ -955,43 +1335,44 @@ export function PaperCanvas({ scene }: PaperCanvasProps) {
         </g>
 
         <g data-layer="stack-badges">
-          {stackGroups.map((group) => (
-            <g
-              key={group.key}
-              data-testid="stack-badge"
-              data-stack-count={group.pointIds.length}
-              data-point-id={group.pointIds[0]}
-              data-projection={group.kind}
-              className="cursor-pointer"
-              onPointerDown={(event) => event.stopPropagation()}
-              onPointerUp={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                setStackSelector({
-                  pointIds: group.pointIds,
-                  kind: group.kind,
-                  anchor: group.screen,
-                });
-              }}
-            >
-              <circle
-                cx={group.screen.x + 13}
-                cy={group.screen.y - 10}
-                r={8}
-                fill="var(--color-selection)"
-              />
-              <text
-                x={group.screen.x + 13}
-                y={group.screen.y - 10}
-                fill="var(--color-surface)"
-                fontSize={10}
-                textAnchor="middle"
-                dominantBaseline="central"
+          {showStackBadges &&
+            stackGroups.map((group) => (
+              <g
+                key={group.key}
+                data-testid="stack-badge"
+                data-stack-count={group.pointIds.length}
+                data-point-id={group.pointIds[0]}
+                data-projection={group.kind}
+                className="cursor-pointer"
+                onPointerDown={(event) => event.stopPropagation()}
+                onPointerUp={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setStackSelector({
+                    pointIds: group.pointIds,
+                    kind: group.kind,
+                    anchor: group.screen,
+                  });
+                }}
               >
-                {group.pointIds.length}
-              </text>
-            </g>
-          ))}
+                <circle
+                  cx={group.screen.x + 13}
+                  cy={group.screen.y - 10}
+                  r={8}
+                  fill="var(--color-selection)"
+                />
+                <text
+                  x={group.screen.x + 13}
+                  y={group.screen.y - 10}
+                  fill="var(--color-surface)"
+                  fontSize={10}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                >
+                  {group.pointIds.length}
+                </text>
+              </g>
+            ))}
         </g>
       </svg>
 

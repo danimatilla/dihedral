@@ -7,9 +7,10 @@
   type DependencyDeletePolicy,
   type DependencyEdge,
 } from './dependencies';
-import type { Point3 } from './point';
+import { createLine } from './line';
+import { DEFAULT_EPSILON, type Point3 } from './point';
 
-export const SCHEMA_VERSION = 2 as const;
+export const SCHEMA_VERSION = 3 as const;
 export const DEFAULT_HISTORY_LIMIT = 100;
 
 export type EntityId = string;
@@ -18,22 +19,43 @@ export type PointEntity = Point3 & {
   id: EntityId;
 };
 
+export type LineEntity = {
+  id: EntityId;
+  pointIds: [EntityId, EntityId];
+};
+
+export type SegmentEntity = {
+  id: EntityId;
+  pointIds: [EntityId, EntityId];
+};
+
 export type DocumentV1 = {
   schemaVersion: 1;
   points: PointEntity[];
 };
 
 export type DocumentV2 = {
-  schemaVersion: typeof SCHEMA_VERSION;
+  schemaVersion: 2;
   points: PointEntity[];
   dependencies: DependencyEdge[];
 };
 
-export type Document = DocumentV2;
+export type DocumentV3 = {
+  schemaVersion: typeof SCHEMA_VERSION;
+  points: PointEntity[];
+  lines: LineEntity[];
+  segments: SegmentEntity[];
+  dependencies: DependencyEdge[];
+};
+
+export type Document = DocumentV3;
 
 export const COMMAND_TYPES = {
   CREATE_POINT: 'create-point',
   MOVE_POINT: 'move-point',
+  CREATE_LINE: 'create-line',
+  CREATE_SEGMENT: 'create-segment',
+  SET_ENTITY_POINTS: 'set-entity-points',
   SET_DEPENDENCIES: 'set-dependencies',
   DELETE_ENTITY: 'delete-entity',
   BATCH: 'batch',
@@ -58,6 +80,7 @@ export const DOMAIN_ERROR_CODES = {
   DEPENDENCY_CYCLE: 'DEPENDENCY_CYCLE',
   HAS_DEPENDENTS: 'HAS_DEPENDENTS',
   PROPAGATION_REQUIRED: 'PROPAGATION_REQUIRED',
+  DEGENERATE_LINE: 'DEGENERATE_LINE',
 } as const;
 
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[keyof typeof DOMAIN_ERROR_CODES];
@@ -75,6 +98,24 @@ export type MovePointCommand = {
   collision?: PointCollisionMode; // default: 'keep-both'
 };
 
+export type CreateLineCommand = {
+  type: typeof COMMAND_TYPES.CREATE_LINE;
+  line: LineEntity;
+  index?: number;
+};
+
+export type CreateSegmentCommand = {
+  type: typeof COMMAND_TYPES.CREATE_SEGMENT;
+  segment: SegmentEntity;
+  index?: number;
+};
+
+export type SetEntityPointsCommand = {
+  type: typeof COMMAND_TYPES.SET_ENTITY_POINTS;
+  entityId: EntityId;
+  pointIds: [EntityId, EntityId];
+};
+
 export type SetDependenciesCommand = {
   type: typeof COMMAND_TYPES.SET_DEPENDENCIES;
   entityId: EntityId;
@@ -89,7 +130,13 @@ export type DeleteEntityCommand = {
 };
 
 export type PrimitiveCommand =
-  CreatePointCommand | MovePointCommand | SetDependenciesCommand | DeleteEntityCommand;
+  | CreatePointCommand
+  | MovePointCommand
+  | CreateLineCommand
+  | CreateSegmentCommand
+  | SetEntityPointsCommand
+  | SetDependenciesCommand
+  | DeleteEntityCommand;
 
 export type BatchCommand = {
   type: typeof COMMAND_TYPES.BATCH;
@@ -131,10 +178,24 @@ export type History = {
   limit: number;
 };
 
+function copyPointIds(pointIds: readonly [EntityId, EntityId]): [EntityId, EntityId] {
+  return [pointIds[0], pointIds[1]];
+}
+
+function cloneLineEntity(line: LineEntity): LineEntity {
+  return { id: line.id, pointIds: copyPointIds(line.pointIds) };
+}
+
+function cloneSegmentEntity(segment: SegmentEntity): SegmentEntity {
+  return { id: segment.id, pointIds: copyPointIds(segment.pointIds) };
+}
+
 export function createEmptyDocument(): Document {
   return {
     schemaVersion: SCHEMA_VERSION,
     points: [],
+    lines: [],
+    segments: [],
     dependencies: [],
   };
 }
@@ -175,12 +236,53 @@ function cloneDocument(document: Document): Document {
   return {
     schemaVersion: document.schemaVersion,
     points: document.points.map(clonePoint),
+    lines: document.lines.map(cloneLineEntity),
+    segments: document.segments.map(cloneSegmentEntity),
     dependencies: document.dependencies.map(cloneEdge),
   };
 }
 
 function findPointIndex(document: Document, pointId: EntityId): number {
   return document.points.findIndex((point) => point.id === pointId);
+}
+
+function findEntityKind(document: Document, id: EntityId): 'point' | 'line' | 'segment' | null {
+  if (findPointIndex(document, id) !== -1) {
+    return 'point';
+  }
+  if (document.lines.some((line) => line.id === id)) {
+    return 'line';
+  }
+  if (document.segments.some((segment) => segment.id === id)) {
+    return 'segment';
+  }
+  return null;
+}
+
+function isValidPointIds(value: unknown): value is [EntityId, EntityId] {
+  return Array.isArray(value) && value.length === 2 && isValidId(value[0]) && isValidId(value[1]);
+}
+
+function getPointsById(points: readonly PointEntity[]): Map<EntityId, Point3> {
+  return new Map(points.map((point) => [point.id, point]));
+}
+
+function remapPointIds(
+  pointIds: readonly [EntityId, EntityId],
+  fromId: EntityId,
+  toId: EntityId,
+): [EntityId, EntityId] {
+  return [pointIds[0] === fromId ? toId : pointIds[0], pointIds[1] === fromId ? toId : pointIds[1]];
+}
+
+function isDegenerateLine(
+  pointIds: readonly [EntityId, EntityId],
+  pointsById: ReadonlyMap<EntityId, Point3>,
+): boolean {
+  const [idA, idB] = pointIds;
+  const pa = pointsById.get(idA);
+  const pb = pointsById.get(idB);
+  return idA === idB || !pa || !pb || createLine(pa, pb, DEFAULT_EPSILON) === null;
 }
 
 function isValidIndex(index: unknown, length: number): index is number {
@@ -225,9 +327,108 @@ function applyCreatePoint(document: Document, plan: CreatePointPlan): CommandExe
     document: {
       schemaVersion: document.schemaVersion,
       points,
+      lines: document.lines.map(cloneLineEntity),
+      segments: document.segments.map(cloneSegmentEntity),
       dependencies: document.dependencies.map(cloneEdge),
     },
     inverse: { type: COMMAND_TYPES.DELETE_ENTITY, entityId: plan.point.id },
+  };
+}
+
+function validateCreateLine(
+  document: Document,
+  command: CreateLineCommand,
+): DomainResult<{ line: LineEntity; index: number }> {
+  const line = command.line;
+  if (!line || !isValidId(line.id) || !isValidPointIds(line.pointIds)) {
+    return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Invalid create-line command');
+  }
+  const index = command.index ?? document.lines.length;
+  if (!isValidIndex(index, document.lines.length)) {
+    return err(
+      DOMAIN_ERROR_CODES.INVALID_COMMAND,
+      `Invalid insert index: ${String(command.index)}`,
+    );
+  }
+  if (findEntityKind(document, line.id) !== null) {
+    return err(DOMAIN_ERROR_CODES.DUPLICATE_ID, `Entity id already exists: ${line.id}`);
+  }
+
+  const pointsById = getPointsById(document.points);
+  for (const refId of line.pointIds) {
+    if (!pointsById.has(refId)) {
+      return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Point not found: ${refId}`);
+    }
+  }
+  if (isDegenerateLine(line.pointIds, pointsById)) {
+    return err(DOMAIN_ERROR_CODES.DEGENERATE_LINE, `Degenerate line: ${line.id}`, [line.id]);
+  }
+
+  return ok({ line: cloneLineEntity(line), index });
+}
+
+function applyCreateLine(
+  document: Document,
+  plan: { line: LineEntity; index: number },
+): CommandExecution {
+  const lines = document.lines.map(cloneLineEntity);
+  lines.splice(plan.index, 0, cloneLineEntity(plan.line));
+  return {
+    document: {
+      schemaVersion: document.schemaVersion,
+      points: document.points.map(clonePoint),
+      lines,
+      segments: document.segments.map(cloneSegmentEntity),
+      dependencies: document.dependencies.map(cloneEdge),
+    },
+    inverse: { type: COMMAND_TYPES.DELETE_ENTITY, entityId: plan.line.id },
+  };
+}
+
+function validateCreateSegment(
+  document: Document,
+  command: CreateSegmentCommand,
+): DomainResult<{ segment: SegmentEntity; index: number }> {
+  const segment = command.segment;
+  if (!segment || !isValidId(segment.id) || !isValidPointIds(segment.pointIds)) {
+    return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Invalid create-segment command');
+  }
+  const index = command.index ?? document.segments.length;
+  if (!isValidIndex(index, document.segments.length)) {
+    return err(
+      DOMAIN_ERROR_CODES.INVALID_COMMAND,
+      `Invalid insert index: ${String(command.index)}`,
+    );
+  }
+  if (findEntityKind(document, segment.id) !== null) {
+    return err(DOMAIN_ERROR_CODES.DUPLICATE_ID, `Entity id already exists: ${segment.id}`);
+  }
+
+  const pointIds = new Set(document.points.map((point) => point.id));
+  for (const refId of segment.pointIds) {
+    if (!pointIds.has(refId)) {
+      return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Point not found: ${refId}`);
+    }
+  }
+
+  return ok({ segment: cloneSegmentEntity(segment), index });
+}
+
+function applyCreateSegment(
+  document: Document,
+  plan: { segment: SegmentEntity; index: number },
+): CommandExecution {
+  const segments = document.segments.map(cloneSegmentEntity);
+  segments.splice(plan.index, 0, cloneSegmentEntity(plan.segment));
+  return {
+    document: {
+      schemaVersion: document.schemaVersion,
+      points: document.points.map(clonePoint),
+      lines: document.lines.map(cloneLineEntity),
+      segments,
+      dependencies: document.dependencies.map(cloneEdge),
+    },
+    inverse: { type: COMMAND_TYPES.DELETE_ENTITY, entityId: plan.segment.id },
   };
 }
 
@@ -280,11 +481,29 @@ function buildCascadeInverse(document: Document, closure: ReadonlySet<EntityId>)
   const points = document.points
     .map((point, index) => ({ point: clonePoint(point), index }))
     .filter((entry) => closure.has(entry.point.id));
-  const commands: PrimitiveCommand[] = points.map((entry) => ({
-    type: COMMAND_TYPES.CREATE_POINT,
-    point: entry.point,
-    index: entry.index,
-  }));
+  const commands: PrimitiveCommand[] = [
+    ...points.map((entry): PrimitiveCommand => ({
+      type: COMMAND_TYPES.CREATE_POINT,
+      point: entry.point,
+      index: entry.index,
+    })),
+    ...document.lines
+      .map((line, index) => ({ line: cloneLineEntity(line), index }))
+      .filter((entry) => closure.has(entry.line.id))
+      .map((entry): PrimitiveCommand => ({
+        type: COMMAND_TYPES.CREATE_LINE,
+        line: entry.line,
+        index: entry.index,
+      })),
+    ...document.segments
+      .map((segment, index) => ({ segment: cloneSegmentEntity(segment), index }))
+      .filter((entry) => closure.has(entry.segment.id))
+      .map((entry): PrimitiveCommand => ({
+        type: COMMAND_TYPES.CREATE_SEGMENT,
+        segment: entry.segment,
+        index: entry.index,
+      })),
+  ];
 
   const entries = document.dependencies
     .map((edge, originalIndex) => ({ edge, originalIndex }))
@@ -310,16 +529,28 @@ function buildCascadeInverse(document: Document, closure: ReadonlySet<EntityId>)
 }
 
 function buildRejectInverse(document: Document, entityId: EntityId): Command | null {
-  const index = findPointIndex(document, entityId);
-  const point = index === -1 ? undefined : document.points[index];
-  if (!point) {
+  const pointIndex = findPointIndex(document, entityId);
+  const point = pointIndex === -1 ? undefined : document.points[pointIndex];
+  const lineIndex = document.lines.findIndex((line) => line.id === entityId);
+  const line = lineIndex === -1 ? undefined : document.lines[lineIndex];
+  const segmentIndex = document.segments.findIndex((segment) => segment.id === entityId);
+  const segment = segmentIndex === -1 ? undefined : document.segments[segmentIndex];
+
+  let create: PrimitiveCommand;
+  if (point) {
+    create = { type: COMMAND_TYPES.CREATE_POINT, point: clonePoint(point), index: pointIndex };
+  } else if (line) {
+    create = { type: COMMAND_TYPES.CREATE_LINE, line: cloneLineEntity(line), index: lineIndex };
+  } else if (segment) {
+    create = {
+      type: COMMAND_TYPES.CREATE_SEGMENT,
+      segment: cloneSegmentEntity(segment),
+      index: segmentIndex,
+    };
+  } else {
     return null;
   }
-  const create: CreatePointCommand = {
-    type: COMMAND_TYPES.CREATE_POINT,
-    point: clonePoint(point),
-    index,
-  };
+
   const blockIndex = getBlockInsertIndex(document.dependencies, entityId);
   if (blockIndex === undefined) {
     return create;
@@ -351,7 +582,7 @@ function validateDeleteEntity(
   if (mode !== DEPENDENCY_DELETE_POLICIES.REJECT && mode !== DEPENDENCY_DELETE_POLICIES.CASCADE) {
     return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, `Invalid delete policy: ${String(mode)}`);
   }
-  if (findPointIndex(document, command.entityId) === -1) {
+  if (findEntityKind(document, command.entityId) === null) {
     return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${command.entityId}`);
   }
 
@@ -379,6 +610,10 @@ function applyDeleteEntity(document: Document, plan: DeleteEntityPlan): CommandE
     document: {
       schemaVersion: document.schemaVersion,
       points: document.points.filter((point) => !plan.closure.has(point.id)).map(clonePoint),
+      lines: document.lines.filter((line) => !plan.closure.has(line.id)).map(cloneLineEntity),
+      segments: document.segments
+        .filter((segment) => !plan.closure.has(segment.id))
+        .map(cloneSegmentEntity),
       dependencies: document.dependencies
         .filter((edge) => !plan.closure.has(edge.entityId) && !plan.closure.has(edge.dependsOn))
         .map(cloneEdge),
@@ -392,6 +627,8 @@ type MovePointPlan = {
   sourceIndex: number;
   to: Point3;
   target: PointEntity | null;
+  lines: LineEntity[];
+  segments: SegmentEntity[];
   dependencies: DependencyEdge[];
   inverse: Command;
 };
@@ -455,6 +692,20 @@ function buildMergeDependencies(
       point: clonePoint(source),
       index: findPointIndex(document, source.id),
     },
+    ...document.lines
+      .filter((line) => line.pointIds.includes(source.id))
+      .map((line): PrimitiveCommand => ({
+        type: COMMAND_TYPES.SET_ENTITY_POINTS,
+        entityId: line.id,
+        pointIds: copyPointIds(line.pointIds),
+      })),
+    ...document.segments
+      .filter((segment) => segment.pointIds.includes(source.id))
+      .map((segment): PrimitiveCommand => ({
+        type: COMMAND_TYPES.SET_ENTITY_POINTS,
+        entityId: segment.id,
+        pointIds: copyPointIds(segment.pointIds),
+      })),
   ];
   for (const block of blocks) {
     const index = entries.filter((entry) => entry.originalIndex < block.startIndex).length;
@@ -527,6 +778,22 @@ function validateMovePoint(
       : null;
 
   if (target) {
+    const remappedLines = document.lines.map((line) => ({
+      id: line.id,
+      pointIds: remapPointIds(line.pointIds, source.id, target.id),
+    }));
+    const mergedPoints = getPointsById(document.points.filter((point) => point.id !== source.id));
+    const degenerateIds = remappedLines
+      .filter((line) => isDegenerateLine(line.pointIds, mergedPoints))
+      .map((line) => line.id);
+    if (degenerateIds.length > 0) {
+      return err(
+        DOMAIN_ERROR_CODES.DEGENERATE_LINE,
+        `Move would degenerate lines: ${degenerateIds.join(', ')}`,
+        degenerateIds,
+      );
+    }
+
     const merge = buildMergeDependencies(document, source, target);
     if (!merge.ok) {
       return merge;
@@ -536,9 +803,28 @@ function validateMovePoint(
       sourceIndex: index,
       to: { x: command.to.x, y: command.to.y, z: command.to.z },
       target,
+      lines: remappedLines,
+      segments: document.segments.map((segment) => ({
+        id: segment.id,
+        pointIds: remapPointIds(segment.pointIds, source.id, target.id),
+      })),
       dependencies: merge.value.dependencies,
       inverse: merge.value.inverse,
     });
+  }
+
+  const movedPoints = getPointsById(document.points);
+  movedPoints.set(source.id, { x: command.to.x, y: command.to.y, z: command.to.z });
+  const degenerateIds = document.lines
+    .filter((line) => line.pointIds.includes(source.id))
+    .filter((line) => isDegenerateLine(line.pointIds, movedPoints))
+    .map((line) => line.id);
+  if (degenerateIds.length > 0) {
+    return err(
+      DOMAIN_ERROR_CODES.DEGENERATE_LINE,
+      `Move would degenerate lines: ${degenerateIds.join(', ')}`,
+      degenerateIds,
+    );
   }
 
   return ok({
@@ -546,6 +832,8 @@ function validateMovePoint(
     sourceIndex: index,
     to: { x: command.to.x, y: command.to.y, z: command.to.z },
     target: null,
+    lines: document.lines.map(cloneLineEntity),
+    segments: document.segments.map(cloneSegmentEntity),
     dependencies: document.dependencies.map(cloneEdge),
     inverse: {
       type: COMMAND_TYPES.MOVE_POINT,
@@ -562,6 +850,8 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
       document: {
         schemaVersion: document.schemaVersion,
         points: document.points.filter((point) => point.id !== plan.source.id).map(clonePoint),
+        lines: plan.lines.map(cloneLineEntity),
+        segments: plan.segments.map(cloneSegmentEntity),
         dependencies: plan.dependencies.map(cloneEdge),
       },
       inverse: plan.inverse,
@@ -582,6 +872,8 @@ function applyMovePoint(document: Document, plan: MovePointPlan): CommandExecuti
           z: plan.to.z,
         };
       }),
+      lines: plan.lines.map(cloneLineEntity),
+      segments: plan.segments.map(cloneSegmentEntity),
       dependencies: plan.dependencies.map(cloneEdge),
     },
     inverse: plan.inverse,
@@ -610,7 +902,7 @@ function validateSetDependencies(
   if (!isValidId(command.entityId) || !Array.isArray(command.dependsOn)) {
     return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Invalid set-dependencies command');
   }
-  if (findPointIndex(document, command.entityId) === -1) {
+  if (findEntityKind(document, command.entityId) === null) {
     return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${command.entityId}`);
   }
 
@@ -680,7 +972,86 @@ function applySetDependencies(document: Document, plan: SetDependenciesPlan): Co
     document: {
       schemaVersion: document.schemaVersion,
       points: document.points.map(clonePoint),
+      lines: document.lines.map(cloneLineEntity),
+      segments: document.segments.map(cloneSegmentEntity),
       dependencies: plan.dependencies,
+    },
+    inverse: plan.inverse,
+  };
+}
+
+type SetEntityPointsPlan = {
+  entityId: EntityId;
+  kind: 'line' | 'segment';
+  pointIds: [EntityId, EntityId];
+  inverse: SetEntityPointsCommand;
+};
+
+function validateSetEntityPoints(
+  document: Document,
+  command: SetEntityPointsCommand,
+): DomainResult<SetEntityPointsPlan> {
+  if (!isValidId(command.entityId) || !isValidPointIds(command.pointIds)) {
+    return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Invalid set-entity-points command');
+  }
+
+  const line = document.lines.find((entry) => entry.id === command.entityId);
+  const segment = document.segments.find((entry) => entry.id === command.entityId);
+  const entity = line ?? segment;
+  if (!entity) {
+    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${command.entityId}`);
+  }
+  const kind = line ? 'line' : 'segment';
+
+  const pointsById = getPointsById(document.points);
+  for (const refId of command.pointIds) {
+    if (!pointsById.has(refId)) {
+      return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Point not found: ${refId}`);
+    }
+  }
+
+  if (kind === 'line' && isDegenerateLine(command.pointIds, pointsById)) {
+    return err(DOMAIN_ERROR_CODES.DEGENERATE_LINE, `Degenerate line: ${command.entityId}`, [
+      command.entityId,
+    ]);
+  }
+
+  const currentPointIds = entity.pointIds;
+  if (currentPointIds[0] === command.pointIds[0] && currentPointIds[1] === command.pointIds[1]) {
+    return err(
+      DOMAIN_ERROR_CODES.NO_OP_COMMAND,
+      `Entity points are already set: ${command.entityId}`,
+    );
+  }
+
+  return ok({
+    entityId: command.entityId,
+    kind,
+    pointIds: copyPointIds(command.pointIds),
+    inverse: {
+      type: COMMAND_TYPES.SET_ENTITY_POINTS,
+      entityId: command.entityId,
+      pointIds: copyPointIds(currentPointIds),
+    },
+  });
+}
+
+function applySetEntityPoints(document: Document, plan: SetEntityPointsPlan): CommandExecution {
+  return {
+    document: {
+      schemaVersion: document.schemaVersion,
+      points: document.points.map(clonePoint),
+      lines: document.lines.map((line) =>
+        plan.kind === 'line' && line.id === plan.entityId
+          ? { id: line.id, pointIds: copyPointIds(plan.pointIds) }
+          : cloneLineEntity(line),
+      ),
+      segments: document.segments.map((segment) =>
+        plan.kind === 'segment' && segment.id === plan.entityId
+          ? { id: segment.id, pointIds: copyPointIds(plan.pointIds) }
+          : cloneSegmentEntity(segment),
+      ),
+      dependencies: document.dependencies.map(cloneEdge),
     },
     inverse: plan.inverse,
   };
@@ -742,6 +1113,27 @@ export function applyCommand(document: Document, command: Command): DomainResult
         return validated;
       }
       return ok(applyCreatePoint(base, validated.value));
+    }
+    case COMMAND_TYPES.CREATE_LINE: {
+      const validated = validateCreateLine(base, command);
+      if (!validated.ok) {
+        return validated;
+      }
+      return ok(applyCreateLine(base, validated.value));
+    }
+    case COMMAND_TYPES.CREATE_SEGMENT: {
+      const validated = validateCreateSegment(base, command);
+      if (!validated.ok) {
+        return validated;
+      }
+      return ok(applyCreateSegment(base, validated.value));
+    }
+    case COMMAND_TYPES.SET_ENTITY_POINTS: {
+      const validated = validateSetEntityPoints(base, command);
+      if (!validated.ok) {
+        return validated;
+      }
+      return ok(applySetEntityPoints(base, validated.value));
     }
     case COMMAND_TYPES.DELETE_ENTITY: {
       const validated = validateDeleteEntity(base, command);
@@ -814,6 +1206,28 @@ function clonePrimitiveCommand(command: PrimitiveCommand): PrimitiveCommand {
             to: { x: command.to.x, y: command.to.y, z: command.to.z },
             collision: command.collision,
           };
+    case COMMAND_TYPES.CREATE_LINE:
+      return command.index === undefined
+        ? { type: COMMAND_TYPES.CREATE_LINE, line: cloneLineEntity(command.line) }
+        : {
+            type: COMMAND_TYPES.CREATE_LINE,
+            line: cloneLineEntity(command.line),
+            index: command.index,
+          };
+    case COMMAND_TYPES.CREATE_SEGMENT:
+      return command.index === undefined
+        ? { type: COMMAND_TYPES.CREATE_SEGMENT, segment: cloneSegmentEntity(command.segment) }
+        : {
+            type: COMMAND_TYPES.CREATE_SEGMENT,
+            segment: cloneSegmentEntity(command.segment),
+            index: command.index,
+          };
+    case COMMAND_TYPES.SET_ENTITY_POINTS:
+      return {
+        type: COMMAND_TYPES.SET_ENTITY_POINTS,
+        entityId: command.entityId,
+        pointIds: copyPointIds(command.pointIds),
+      };
     case COMMAND_TYPES.SET_DEPENDENCIES:
       return command.index === undefined
         ? {
@@ -887,6 +1301,34 @@ function runPropagation(
   return ok({ document: current, inverse: combineInverses(inverses.reverse()) });
 }
 
+export function recomputeDependentEntity(
+  document: Document,
+  entityId: EntityId,
+): DomainResult<Command | null> {
+  const kind = findEntityKind(document, entityId);
+  if (kind === null) {
+    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${entityId}`);
+  }
+  if (kind !== 'line') {
+    return ok(null);
+  }
+
+  const line = document.lines.find((entry) => entry.id === entityId);
+  if (!line) {
+    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${entityId}`);
+  }
+  const [idA, idB] = line.pointIds;
+  const pa = document.points.find((point) => point.id === idA);
+  const pb = document.points.find((point) => point.id === idB);
+  if (!pa || !pb) {
+    return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Point not found for line: ${entityId}`);
+  }
+  if (idA === idB || createLine(pa, pb, DEFAULT_EPSILON) === null) {
+    return err(DOMAIN_ERROR_CODES.DEGENERATE_LINE, `Degenerate line: ${entityId}`, [entityId]);
+  }
+  return ok(null);
+}
+
 export function propagateChange(
   document: Document,
   changedEntityIds: readonly EntityId[],
@@ -896,7 +1338,7 @@ export function propagateChange(
     if (!isValidId(entityId)) {
       return err(DOMAIN_ERROR_CODES.INVALID_COMMAND, 'Entity id must be a non-empty string');
     }
-    if (findPointIndex(document, entityId) === -1) {
+    if (findEntityKind(document, entityId) === null) {
       return err(DOMAIN_ERROR_CODES.ENTITY_NOT_FOUND, `Entity not found: ${entityId}`);
     }
   }

@@ -5,7 +5,7 @@ Instrucciones para agentes que trabajen en este repositorio.
 ## Resumen
 
 - **Proyecto:** Dihedral, editor de dibujo diédrico para web y escritorio (Windows, macOS y Linux).
-- **Estado:** F0-F6 implementadas (Hito 1 completado, Hito 2 en curso); siguiente: F7.
+- **Estado:** F0-F7 implementadas (Hito 1 completado, Hito 2 en curso); siguiente: F8.
 - **Objetivo del MVP:** editor libre de fundamentos (punto, recta, plano), con vista 3D sincronizada y persistencia local.
 - **Plataformas:** web y escritorio en el MVP. Base preparada para otras plataformas (móvil/tablet) sin empaquetado ni UI táctil específica en el MVP.
 - **Idioma:** código, identificadores, comentarios técnicos, mensajes de commit y título y descripción de PR en inglés. Interfaz de usuario y documentación en español.

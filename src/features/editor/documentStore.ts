@@ -6,6 +6,7 @@ import {
   DOMAIN_ERROR_CODES,
   createHistory,
   executeCommand,
+  recomputeDependentEntity,
   redo as redoDocument,
   undo as undoDocument,
 } from '../../domain/document';
@@ -18,6 +19,11 @@ import type {
   MovePointCommand,
   PrimitiveCommand,
 } from '../../domain/document';
+import {
+  DEPENDENCY_DELETE_POLICIES,
+  buildDependencyGraph,
+  getTransitiveDependents,
+} from '../../domain/dependencies';
 import type { Point3 } from '../../domain/point';
 import { EXAMPLE_DOCUMENT } from './exampleDocument';
 import type { ProjectionKind } from './paperScene';
@@ -25,6 +31,8 @@ import type { ProjectionKind } from './paperScene';
 export const EDITOR_TOOLS = {
   SELECT: 'select',
   POINT: 'point',
+  LINE: 'line',
+  SEGMENT: 'segment',
 } as const;
 
 export type EditorTool = (typeof EDITOR_TOOLS)[keyof typeof EDITOR_TOOLS];
@@ -36,6 +44,17 @@ export type DragPreview = {
   to: Point3;
 };
 
+export type PendingDeleteState = {
+  entityIds: EntityId[];
+  dependentIds: EntityId[];
+};
+
+export type CascadeDeletePlan = {
+  entityIds: EntityId[];
+  dependentIds: EntityId[];
+  commands: PrimitiveCommand[];
+};
+
 export type EditorDocumentState = {
   document: Document;
   history: History;
@@ -44,6 +63,8 @@ export type EditorDocumentState = {
   snapEnabled: boolean;
   dragPreview: DragPreview | null;
   errorMessage: string | null;
+  anchorPointId: EntityId | null;
+  pendingDelete: PendingDeleteState | null;
   setTool(tool: EditorTool): void;
   toggleSnap(): void;
   setSelection(pointIds: EntityId[]): void;
@@ -54,6 +75,10 @@ export type EditorDocumentState = {
   commitDrag(): void;
   updatePointCoordinates(pointId: EntityId, to: Point3): void;
   deleteSelected(): void;
+  confirmDelete(): void;
+  cancelDelete(): void;
+  handleCreationPointClick(pointId: EntityId): void;
+  clearAnchorPoint(): void;
   undo(): void;
   redo(): void;
   clearError(): void;
@@ -74,6 +99,7 @@ const ERROR_MESSAGES: Record<DomainError['code'], string> = {
   DEPENDENCY_CYCLE: 'La operación crearía un ciclo de dependencias.',
   HAS_DEPENDENTS: 'No se puede borrar: la entidad tiene dependientes.',
   PROPAGATION_REQUIRED: 'Se requiere propagación para los dependientes.',
+  DEGENERATE_LINE: 'La recta necesita dos puntos no coincidentes; no se ha aplicado el cambio.',
 };
 
 function defaultCreateId(): EntityId {
@@ -85,7 +111,12 @@ function getErrorMessage(error: DomainError): string {
 }
 
 function orderSelection(document: Document, ids: readonly EntityId[]): EntityId[] {
-  const order = new Map(document.points.map((point, index) => [point.id, index]));
+  const order = new Map(
+    [...document.points, ...document.lines, ...document.segments].map((entity, index) => [
+      entity.id,
+      index,
+    ]),
+  );
   return [...new Set(ids)]
     .filter((id) => order.has(id))
     .sort((first, second) => (order.get(first) as number) - (order.get(second) as number));
@@ -127,14 +158,51 @@ function buildDragCommands(document: Document, preview: DragPreview): MovePointC
     }));
 }
 
-function buildDeleteCommands(
+function pruneAnchor(document: Document, anchorPointId: EntityId | null): EntityId | null {
+  if (anchorPointId === null) {
+    return null;
+  }
+  return document.points.some((point) => point.id === anchorPointId) ? anchorPointId : null;
+}
+
+function toDeleteCommand(commands: PrimitiveCommand[]): Command | null {
+  if (commands.length === 0) {
+    return null;
+  }
+  if (commands.length === 1) {
+    return commands[0] as PrimitiveCommand;
+  }
+  return { type: COMMAND_TYPES.BATCH, commands };
+}
+
+export function getCascadeDeletePlan(
   document: Document,
   selectedIds: readonly EntityId[],
-): PrimitiveCommand[] {
-  return orderSelection(document, selectedIds).map((entityId) => ({
+): CascadeDeletePlan {
+  const ordered = orderSelection(document, selectedIds);
+  const graph = buildDependencyGraph(document.dependencies);
+  const dependentsById = new Map(ordered.map((id) => [id, getTransitiveDependents(graph, id)]));
+
+  const entityIds = ordered.filter((id) =>
+    ordered.every((other) => other === id || !(dependentsById.get(other) ?? []).includes(id)),
+  );
+
+  const selectedSet = new Set(ordered);
+  const dependentIds = [
+    ...new Set(
+      ordered
+        .flatMap((id) => dependentsById.get(id) ?? [])
+        .filter((dependentId) => !selectedSet.has(dependentId)),
+    ),
+  ].sort();
+
+  const commands: PrimitiveCommand[] = entityIds.map((entityId) => ({
     type: COMMAND_TYPES.DELETE_ENTITY,
     entityId,
+    onDependents: DEPENDENCY_DELETE_POLICIES.CASCADE,
   }));
+
+  return { entityIds, dependentIds, commands };
 }
 
 export function createDocumentStore(
@@ -152,7 +220,9 @@ export function createDocumentStore(
     history: History,
     command: Command,
   ): { document: Document; history: History } | { error: DomainError } | null => {
-    const result = executeCommand(document, history, command);
+    const result = executeCommand(document, history, command, {
+      propagate: recomputeDependentEntity,
+    });
     if (result.ok) {
       return result.value;
     }
@@ -170,8 +240,12 @@ export function createDocumentStore(
     snapEnabled: true,
     dragPreview: null,
     errorMessage: null,
+    anchorPointId: null,
+    pendingDelete: null,
 
-    setTool: (tool) => set({ activeTool: tool }),
+    setTool: (tool) => set({ activeTool: tool, anchorPointId: null }),
+
+    clearAnchorPoint: () => set({ anchorPointId: null }),
 
     toggleSnap: () => set((state) => ({ snapEnabled: !state.snapEnabled })),
 
@@ -268,16 +342,41 @@ export function createDocumentStore(
       });
     },
 
-    deleteSelected: () => {
+    handleCreationPointClick: (pointId) => {
       const state = get();
-      const commands = buildDeleteCommands(state.document, state.selectedIds);
-      if (commands.length === 0) {
+      if (state.activeTool !== EDITOR_TOOLS.LINE && state.activeTool !== EDITOR_TOOLS.SEGMENT) {
+        return;
+      }
+      if (!state.document.points.some((point) => point.id === pointId)) {
         return;
       }
 
+      const anchorId = state.anchorPointId;
+      if (anchorId === null || !state.document.points.some((point) => point.id === anchorId)) {
+        set({ anchorPointId: pointId, errorMessage: null });
+        return;
+      }
+      if (pointId === anchorId) {
+        return;
+      }
+
+      const id = createId();
+      const pointIds: [EntityId, EntityId] = [anchorId, pointId];
+      const createCommand: PrimitiveCommand =
+        state.activeTool === EDITOR_TOOLS.LINE
+          ? { type: COMMAND_TYPES.CREATE_LINE, line: { id, pointIds: [...pointIds] } }
+          : { type: COMMAND_TYPES.CREATE_SEGMENT, segment: { id, pointIds: [...pointIds] } };
+
       const result = runCommand(state.document, state.history, {
         type: COMMAND_TYPES.BATCH,
-        commands,
+        commands: [
+          createCommand,
+          {
+            type: COMMAND_TYPES.SET_DEPENDENCIES,
+            entityId: id,
+            dependsOn: [anchorId, pointId],
+          },
+        ],
       });
 
       if (!result) {
@@ -290,10 +389,82 @@ export function createDocumentStore(
       set({
         document: result.document,
         history: result.history,
-        selectedIds: [],
+        selectedIds: [id],
+        anchorPointId: null,
         errorMessage: null,
       });
     },
+
+    deleteSelected: () => {
+      const state = get();
+      const plan = getCascadeDeletePlan(state.document, state.selectedIds);
+      if (plan.commands.length === 0) {
+        return;
+      }
+
+      if (plan.dependentIds.length > 0) {
+        set({
+          pendingDelete: { entityIds: plan.entityIds, dependentIds: plan.dependentIds },
+          errorMessage: null,
+        });
+        return;
+      }
+
+      const command = toDeleteCommand(plan.commands);
+      if (!command) {
+        return;
+      }
+      const result = runCommand(state.document, state.history, command);
+
+      if (!result) {
+        return;
+      }
+      if ('error' in result) {
+        set({ errorMessage: getErrorMessage(result.error) });
+        return;
+      }
+      set({
+        document: result.document,
+        history: result.history,
+        selectedIds: [],
+        pendingDelete: null,
+        errorMessage: null,
+        anchorPointId: pruneAnchor(result.document, state.anchorPointId),
+      });
+    },
+
+    confirmDelete: () => {
+      const state = get();
+      if (!state.pendingDelete) {
+        return;
+      }
+
+      const commands = getCascadeDeletePlan(state.document, state.pendingDelete.entityIds).commands;
+      const command = toDeleteCommand(commands);
+      if (!command) {
+        set({ pendingDelete: null });
+        return;
+      }
+
+      const result = runCommand(state.document, state.history, command);
+      if (!result) {
+        return;
+      }
+      if ('error' in result) {
+        set({ errorMessage: getErrorMessage(result.error) });
+        return;
+      }
+      set({
+        document: result.document,
+        history: result.history,
+        selectedIds: [],
+        pendingDelete: null,
+        errorMessage: null,
+        anchorPointId: pruneAnchor(result.document, state.anchorPointId),
+      });
+    },
+
+    cancelDelete: () => set({ pendingDelete: null }),
 
     undo: () => {
       const state = get();
@@ -306,6 +477,8 @@ export function createDocumentStore(
         document: result.value.document,
         history: result.value.history,
         selectedIds: orderSelection(result.value.document, state.selectedIds),
+        anchorPointId: pruneAnchor(result.value.document, state.anchorPointId),
+        pendingDelete: null,
         errorMessage: null,
       });
     },
@@ -321,6 +494,8 @@ export function createDocumentStore(
         document: result.value.document,
         history: result.value.history,
         selectedIds: orderSelection(result.value.document, state.selectedIds),
+        anchorPointId: pruneAnchor(result.value.document, state.anchorPointId),
+        pendingDelete: null,
         errorMessage: null,
       });
     },

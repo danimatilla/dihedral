@@ -2,14 +2,14 @@
 
 Plan de implementación del MVP de Dihedral. Las estimaciones son orientativas y se expresan en días de desarrollo efectivo, incluyendo tests.
 
-> **Estado:** F0-F6 implementadas (Hito 1 completado, Hito 2 en curso). Siguiente: F7 — Herramientas de rectas y segmentos.
+> **Estado:** F0-F7 implementadas (Hito 1 completado, Hito 2 en curso). Siguiente: F8 — Planos y relaciones (dominio).
 
 ## Resumen
 
 | Hito | Fases | Contenido | Estado | Estimación |
 |---|---|---|---|---:|
 | 1 | F0-F5 | Base técnica, núcleo del dominio y primer flujo usable con puntos | Completado | 9-14 d |
-| 2 | F6-F10 | Rectas, segmentos, planos, relaciones y organización de la escena | En curso (F6) | 10-15 d |
+| 2 | F6-F10 | Rectas, segmentos, planos, relaciones y organización de la escena | En curso (F8) | 10-15 d |
 | 3 | F11-F13 | Vista 3D con plegado, archivos web y exportación | Pendiente | 6-9 d |
 | 4 | F14 | Empaquetado de escritorio con Tauri 2 | Pendiente | 2-4 d |
 | 5 | F15-F16 | Pulido UX, QA final y release | Pendiente | 5-8 d |
@@ -164,6 +164,8 @@ Se completan los fundamentos del sistema diédrico: rectas, segmentos, planos, r
 **Estimación:** 2-3 d.
 
 ### Fase 7 — Herramientas de rectas y segmentos
+
+> **Estado:** Completada ([SPEC 07](../specs/07-herramientas-rectas-y-segmentos.md)).
 
 - Crear rectas y segmentos a partir de puntos con preview y snapping.
 - Renderizar proyecciones, trazas y etiquetas.

@@ -15,6 +15,8 @@ beforeEach(() => {
     snapEnabled: true,
     dragPreview: null,
     errorMessage: null,
+    anchorPointId: null,
+    pendingDelete: null,
   });
 });
 
@@ -23,16 +25,30 @@ afterEach(() => {
 });
 
 describe('ToolRail', () => {
-  it('activates Select by default and keeps future tools disabled', () => {
+  it('activates Select by default, enables Line and Segment and keeps only Plane disabled', () => {
     render(<ToolRail />);
 
     expect(screen.getByTestId('select-tool')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('point-tool')).toBeEnabled();
     expect(screen.getByTestId('point-tool')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('line-tool')).toBeEnabled();
+    expect(screen.getByTestId('line-tool')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('segment-tool')).toBeEnabled();
+    expect(screen.getByTestId('segment-tool')).toHaveAttribute('aria-pressed', 'false');
 
-    for (const tool of ['Recta', 'Segmento', 'Plano']) {
-      expect(screen.getByRole('button', { name: tool })).toBeDisabled();
-    }
+    fireEvent.click(screen.getByTestId('line-tool'));
+    expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.LINE);
+    expect(screen.getByTestId('line-tool')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('select-tool')).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(screen.getByTestId('segment-tool'));
+    expect(useDocumentStore.getState().activeTool).toBe(EDITOR_TOOLS.SEGMENT);
+    expect(screen.getByTestId('segment-tool')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('line-tool')).toHaveAttribute('aria-pressed', 'false');
+
+    const planeButton = screen.getByRole('button', { name: 'Plano' });
+    expect(planeButton).toBeDisabled();
+    expect(planeButton).toHaveAttribute('title', 'Plano (próximamente)');
   });
 
   it('switches the active tool when an enabled tool is clicked', () => {

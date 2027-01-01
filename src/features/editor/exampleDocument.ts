@@ -1,7 +1,7 @@
-import type { Document } from '../../domain/document';
+import { SCHEMA_VERSION, type Document } from '../../domain/document';
 
 export const EXAMPLE_DOCUMENT: Document = {
-  schemaVersion: 2,
+  schemaVersion: SCHEMA_VERSION,
   points: [
     { id: 'point-a', x: 2, y: 3, z: 2 }, // 1.er cuadrante
     { id: 'point-b', x: -2, y: -2, z: 3 }, // 2.º cuadrante
@@ -11,5 +11,7 @@ export const EXAMPLE_DOCUMENT: Document = {
     { id: 'point-f', x: -1, y: 0, z: 2 }, // plano vertical
     { id: 'point-g', x: 3, y: 2, z: 0 }, // plano horizontal
   ],
+  lines: [],
+  segments: [],
   dependencies: [],
 };
